@@ -1,0 +1,49 @@
+{
+  "name": "swf-desktop-photobooth",
+  "version": "1.0.0",
+  "description": "Snap With Friends (SWF) — Offline-First Desktop Photobooth App",
+  "main": "./out/main/index.js",
+  "author": "Snap With Friends",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "npm run typecheck && electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "prepare:brand": "node scripts/prepare-brand-assets.mjs",
+    "build:icon": "node scripts/build-win-icon.mjs",
+    "import:frames": "node scripts/import-greenscreen-frames.mjs",
+    "generate:frames": "node scripts/generate-dummy-frames.mjs",
+    "dist:dir": "npm run build && electron-builder --win --dir",
+    "dist:win": "npm run build && electron-builder --win"
+  },
+  "dependencies": {
+    "@electron-toolkit/preload": "^3.0.1",
+    "@electron-toolkit/utils": "^4.0.0",
+    "@fontsource/fredoka": "^5.2.5",
+    "@fontsource/inter": "^5.2.5",
+    "chokidar": "^6.0.1",
+    "lucide-react": "^0.511.0",
+    "nanoid": "^3.3.8",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.34.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/node": "^22.15.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.5.0",
+    "electron": "^35.3.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^3.1.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

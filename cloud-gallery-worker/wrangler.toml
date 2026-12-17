@@ -1,0 +1,14 @@
+name = "swf-gallery-api"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+# Cloudflare R2 Bucket untuk menyimpan strip.jpg, pose-01..NN.jpg, & meta.json
+# Buat bucket dengan: npx wrangler r2 bucket create swf-gallery
+# Disarankan set Lifecycle Rule 30 hari di dashboard R2 agar foto lama otomatis terhapus.
+[[r2_buckets]]
+binding = "SWF_BUCKET"
+bucket_name = "swf-gallery"
+
+[vars]
+# Biarkan kosong agar otomatis mengikuti domain aktif (baik *.workers.dev maupun custom domain api.swfriends.my.id)
+PUBLIC_BASE_URL = ""

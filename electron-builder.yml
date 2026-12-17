@@ -1,0 +1,40 @@
+appId: id.my.swfriends.desktop
+productName: Snap With Friends
+copyright: Copyright © 2026 Snap With Friends
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+  - '!cloud-gallery-worker/**'
+  - '!Reference/**'
+  - '!scripts/**'
+  - '!src/**'
+extraResources:
+  - from: resources/brand
+    to: brand
+  - from: resources/frames
+    to: frames
+asar: true
+asarUnpack:
+  - node_modules/sharp/**
+  - node_modules/@img/**
+win:
+  icon: resources/brand/swf-icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Snap With Friends
+  artifactName: SnapWithFriends-Setup-${version}.${ext}
+portable:
+  artifactName: SnapWithFriends-Portable-${version}.${ext}

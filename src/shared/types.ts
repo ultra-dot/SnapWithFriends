@@ -1,0 +1,397 @@
+export type OperationalMode = 'event' | 'self-service' | 'special-event'
+
+export type FilterId =
+  | 'original'
+  | 'bw'
+  | 'vintage'
+  | 'soft-glow'
+  | 'cool-film'
+  | 'matte'
+  | 'warm-peach'
+  | 'dramatic'
+
+export type ScreenId =
+  | 'idle'
+  | 'payment'
+  | 'frame-select'
+  | 'capture'
+  | 'review'
+  | 'printing'
+
+export interface FrameSlot {
+  /** Which captured shot index (0-based) fills this slot. Allows 2-up 2x6 strips to reuse shots. */
+  shotIndex: number
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation?: number
+}
+
+export interface FrameMetadata {
+  id: string
+  name: string
+  subtitle: string
+  format: 'strip-2x6' | 'grid-4r'
+  shotCount: number
+  canvasWidth: number
+  canvasHeight: number
+  badgeColor: 'coral' | 'purple' | 'yellow'
+  slots: FrameSlot[]
+  overlayFile: string
+  previewFile?: string
+}
+
+export interface FrameTemplate extends FrameMetadata {
+  overlayUrl: string
+  previewUrl: string
+  enabled: boolean
+}
+
+export type VoucherType = 'free' | 'percent' | 'fixed'
+
+export interface VoucherItem {
+  id: string
+  code: string
+  type: VoucherType
+  value: number
+  maxUses: number | null
+  usedCount: number
+  maxCopies: number | null
+  expiresAt: string | null
+  enabled: boolean
+  createdAt: string
+}
+
+export type CloudSyncProtocol = 'presigned-api' | 'rest-sessions'
+
+export interface CloudSyncConfig {
+  enabled: boolean
+  galleryBaseUrl: string
+  apiBaseUrl: string
+  apiKey: string
+  syncProtocol: CloudSyncProtocol
+  includeRawPhotos: boolean
+  localServerEnabled: boolean
+  localServerPort: number
+  defaultVenue: string
+}
+
+export type UploadJobStatus =
+  | 'pending'
+  | 'uploading'
+  | 'uploaded'
+  | 'failed'
+  | 'deleted'
+
+export interface UploadJobRecord {
+  sessionId: string
+  qrUrl: string
+  eventId: string | null
+  eventName: string
+  eventDate: string
+  venue: string
+  frameName: string
+  stripLabel: string
+  stripPath: string
+  rawPhotoPaths: string[]
+  status: UploadJobStatus
+  attempts: number
+  lastError: string | null
+  createdAt: string
+  uploadedAt: string | null
+  updatedAt: string
+}
+
+export interface CloudSyncStatus {
+  workerRunning: boolean
+  localServerRunning: boolean
+  localServerUrl: string | null
+  counts: {
+    pending: number
+    uploading: number
+    uploaded: number
+    failed: number
+    deleted: number
+  }
+  lastTickAt: string | null
+}
+
+export interface BoothSettings {
+  mode: OperationalMode
+  operatorPin: string
+  countdownSeconds: 0 | 3 | 5
+  interShotDelaySeconds: 2 | 3
+  maxRetakes: number
+  defaultPrintCopies: number
+  baseSessionPrice: number
+  extraCopyPrice: number
+  cameraAdapter: 'webcam' | 'hotfolder'
+  selectedCameraDeviceId: string | null
+  hotFolderPath: string
+  mirrorLiveView: boolean
+  shutterSound: boolean
+  printerAdapter: 'mock' | 'windows-silent'
+  selectedPrinterName: string
+  themePreset: 'light' | 'dark'
+  brandName: string
+  stripFooter: string
+  autoResetSeconds: number
+  voucherCodes: string[]
+  vouchers: VoucherItem[]
+  disabledFrameIds: string[]
+  activeEventId: string | null
+  cloudSync: CloudSyncConfig
+}
+
+export interface EventProfile {
+  id: string
+  name: string
+  createdAt: string
+  defaultCopies: number
+  autoSkipSingleFrame: boolean
+  showTitleOnIdle: boolean
+  includedRegularFrameIds: string[]
+  folderPath: string
+  customFrameCount: number
+  printCount: number
+}
+
+export interface CreateEventRequest {
+  name: string
+  defaultCopies?: number
+  autoSkipSingleFrame?: boolean
+  showTitleOnIdle?: boolean
+}
+
+export interface UpdateEventRequest {
+  id: string
+  name?: string
+  defaultCopies?: number
+  autoSkipSingleFrame?: boolean
+  showTitleOnIdle?: boolean
+  includedRegularFrameIds?: string[]
+}
+
+export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
+  mode: 'self-service',
+  operatorPin: '1234',
+  countdownSeconds: 3,
+  interShotDelaySeconds: 2,
+  maxRetakes: 1,
+  defaultPrintCopies: 1,
+  baseSessionPrice: 25000,
+  extraCopyPrice: 10000,
+  cameraAdapter: 'webcam',
+  selectedCameraDeviceId: null,
+  hotFolderPath: '',
+  mirrorLiveView: true,
+  shutterSound: true,
+  printerAdapter: 'mock',
+  selectedPrinterName: 'Mock Local Printer',
+  themePreset: 'light',
+  brandName: 'Snap With Friends',
+  stripFooter: 'swfriends.my.id',
+  autoResetSeconds: 45,
+  voucherCodes: ['SWFVIP', 'SWF2026', 'FREE'],
+  vouchers: [
+    {
+      id: 'v-swfvip',
+      code: 'SWFVIP',
+      type: 'free',
+      value: 100,
+      maxUses: null,
+      usedCount: 0,
+      maxCopies: null,
+      expiresAt: null,
+      enabled: true,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    },
+    {
+      id: 'v-swf2026',
+      code: 'SWF2026',
+      type: 'percent',
+      value: 20,
+      maxUses: 50,
+      usedCount: 0,
+      maxCopies: null,
+      expiresAt: null,
+      enabled: true,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    },
+    {
+      id: 'v-free',
+      code: 'FREE',
+      type: 'free',
+      value: 100,
+      maxUses: 1,
+      usedCount: 0,
+      maxCopies: 1,
+      expiresAt: null,
+      enabled: true,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+  ],
+  disabledFrameIds: [],
+  activeEventId: null,
+  cloudSync: {
+    enabled: false,
+    galleryBaseUrl: 'https://www.swfriends.my.id',
+    apiBaseUrl: 'https://www.swfriends.my.id/api/booth',
+    apiKey: '',
+    syncProtocol: 'rest-sessions',
+    includeRawPhotos: true,
+    localServerEnabled: true,
+    localServerPort: 4000,
+    defaultVenue: ''
+  }
+}
+
+export interface SavedCapture {
+  shotIndex: number
+  filePath: string
+  mediaUrl: string
+}
+
+export interface SlotEditConfig {
+  /** Which captured photo index (0-based) is placed in this slot */
+  photoIndex: number
+  /** Normalized horizontal pan in [-1, 1] (0 = center) */
+  panX: number
+  /** Normalized vertical pan in [-1, 1] (0 = center) */
+  panY: number
+  /** Zoom multiplier in [1, 1.8] (1 = cover fit) */
+  zoom: number
+}
+
+export interface CompositeRequest {
+  sessionId: string
+  frameId: string
+  photoPaths: string[]
+  filter: FilterId
+  previewOnly?: boolean
+  eventId?: string | null
+  slotEdits?: SlotEditConfig[]
+}
+
+export interface CompositeResult {
+  sessionId: string
+  printPath: string
+  printUrl: string
+  webPath: string
+  webUrl: string
+  webRawPaths: string[]
+  webSizeBytes: number
+  durationMs: number
+}
+
+export interface PrintJobRequest {
+  sessionId: string
+  filePath: string
+  webStripPath?: string
+  webRawPaths?: string[]
+  copies: number
+  frameName: string
+  frameFormat?: 'strip-2x6' | 'grid-4r'
+  mode: OperationalMode
+  filter: FilterId
+  eventId?: string | null
+  eventName?: string | null
+}
+
+export interface PrintJobResult {
+  success: boolean
+  adapter: 'mock' | 'windows-silent'
+  outputPath?: string
+  message: string
+}
+
+export interface PrintLogEntry {
+  id: string
+  sessionId: string
+  frameName: string
+  copies: number
+  mode: OperationalMode
+  filter: FilterId
+  printedAt: string
+  printOutputPath?: string
+  qrUrl: string
+  uploadStatus: 'pending' | 'uploaded' | 'failed' | 'deleted'
+  eventId?: string | null
+  eventName?: string | null
+}
+
+export interface VoucherValidationRequest {
+  code: string
+  copies: number
+  subtotal: number
+}
+
+export interface VoucherValidationResult {
+  valid: boolean
+  code: string
+  message: string
+  voucher?: VoucherItem
+  discountAmount?: number
+  finalAmount?: number
+  isFullyFree?: boolean
+}
+
+export interface SystemPathsInfo {
+  userDataDir: string
+  sessionsDir: string
+  mockPrintsDir: string
+  framesDir: string
+  eventsDir: string
+}
+
+export interface AnalyzedFrameUpload {
+  canceled: boolean
+  draftPath?: string
+  draftUrl?: string
+  suggestedName?: string
+  chromaKeyed?: boolean
+  detectedSlots?: FrameSlot[]
+}
+
+export interface SaveFrameRequest {
+  id?: string
+  name: string
+  format: 'strip-2x6' | 'grid-4r'
+  slots: FrameSlot[]
+  sourceOverlayPath?: string
+  eventId?: string | null
+}
+
+export interface LocalGallerySession {
+  sessionId: string
+  qrUrl: string
+  eventId: string | null
+  eventName: string
+  eventDate: string
+  frameName: string
+  copies: number
+  filter: FilterId
+  mode: OperationalMode
+  printedAt: string
+  uploadStatus: UploadJobStatus
+  stripPath: string | null
+  stripUrl: string | null
+  printPath: string | null
+  rawPhotoUrls: string[]
+  sessionDir: string
+  totalBytes: number
+  fileCount: number
+  hasLocalFiles: boolean
+}
+
+export interface LocalGalleryOverview {
+  sessions: LocalGallerySession[]
+  stats: {
+    totalSessions: number
+    totalCopies: number
+    totalBytes: number
+    uploadedCount: number
+    pendingCount: number
+  }
+}

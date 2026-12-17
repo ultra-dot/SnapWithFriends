@@ -1,0 +1,56 @@
+{
+  "id": "swf-fawn-fur",
+  "name": "Fawn Strip",
+  "subtitle": "4R Dual Strip • 6 Foto",
+  "format": "strip-2x6",
+  "shotCount": 6,
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "badgeColor": "coral",
+  "slots": [
+    {
+      "shotIndex": 0,
+      "x": 45,
+      "y": 219,
+      "width": 502,
+      "height": 410
+    },
+    {
+      "shotIndex": 1,
+      "x": 45,
+      "y": 649,
+      "width": 502,
+      "height": 410
+    },
+    {
+      "shotIndex": 2,
+      "x": 45,
+      "y": 1079,
+      "width": 502,
+      "height": 410
+    },
+    {
+      "shotIndex": 3,
+      "x": 642,
+      "y": 219,
+      "width": 502,
+      "height": 410
+    },
+    {
+      "shotIndex": 4,
+      "x": 642,
+      "y": 649,
+      "width": 502,
+      "height": 410
+    },
+    {
+      "shotIndex": 5,
+      "x": 642,
+      "y": 1079,
+      "width": 502,
+      "height": 410
+    }
+  ],
+  "overlayFile": "overlay.png",
+  "previewFile": "preview.png"
+}

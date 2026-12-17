@@ -1,0 +1,137 @@
+import fs from 'node:fs/promises'
+import {
+  DEFAULT_BOOTH_SETTINGS,
+  type BoothSettings,
+  type PrintLogEntry
+} from '../shared/types'
+import { getPrintLogsFilePath, getSettingsFilePath } from './paths'
+
+let cachedSettings: BoothSettings | null = null
+
+export async function loadSettings(): Promise<BoothSettings> {
+  if (cachedSettings) return cachedSettings
+
+  try {
+    const raw = await fs.readFile(getSettingsFilePath(), 'utf-8')
+    const parsed = JSON.parse(raw) as Partial<BoothSettings>
+    // Migrate legacy flat voucherCodes into structured vouchers array if missing
+    let migratedVouchers = parsed.vouchers
+    if (!Array.isArray(migratedVouchers)) {
+      if (Array.isArray(parsed.voucherCodes) && parsed.voucherCodes.length > 0) {
+        migratedVouchers = parsed.voucherCodes.map((code, idx) => ({
+          id: `v-legacy-${idx}-${code.toLowerCase()}`,
+          code: code.trim().toUpperCase(),
+          type: 'free' as const,
+          value: 100,
+          maxUses: null,
+          usedCount: 0,
+          maxCopies: null,
+          expiresAt: null,
+          enabled: true,
+          createdAt: new Date().toISOString()
+        }))
+      } else {
+        migratedVouchers = [...DEFAULT_BOOTH_SETTINGS.vouchers]
+      }
+    }
+
+    cachedSettings = {
+      ...DEFAULT_BOOTH_SETTINGS,
+      ...parsed,
+      vouchers: migratedVouchers,
+      cloudSync: {
+        ...DEFAULT_BOOTH_SETTINGS.cloudSync,
+        ...(parsed.cloudSync ?? {})
+      }
+    }
+  } catch {
+    cachedSettings = { ...DEFAULT_BOOTH_SETTINGS }
+    await saveSettings(cachedSettings)
+  }
+
+  return cachedSettings
+}
+
+export async function saveSettings(
+  patch: Partial<BoothSettings>
+): Promise<BoothSettings> {
+  const current = cachedSettings ?? DEFAULT_BOOTH_SETTINGS
+  const next: BoothSettings = {
+    ...current,
+    ...patch,
+    cloudSync: patch.cloudSync
+      ? { ...current.cloudSync, ...patch.cloudSync }
+      : current.cloudSync
+  }
+  cachedSettings = next
+  await fs.writeFile(
+    getSettingsFilePath(),
+    JSON.stringify(next, null, 2),
+    'utf-8'
+  )
+  return next
+}
+
+export async function loadPrintLogs(): Promise<PrintLogEntry[]> {
+  try {
+    const raw = await fs.readFile(getPrintLogsFilePath(), 'utf-8')
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as PrintLogEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+export async function appendPrintLog(entry: PrintLogEntry): Promise<void> {
+  const logs = await loadPrintLogs()
+  logs.unshift(entry)
+  const trimmed = logs.slice(0, 200)
+  await fs.writeFile(
+    getPrintLogsFilePath(),
+    JSON.stringify(trimmed, null, 2),
+    'utf-8'
+  )
+}
+
+export async function updatePrintLogUploadStatus(
+  sessionId: string,
+  status: 'pending' | 'uploaded' | 'failed' | 'deleted'
+): Promise<void> {
+  const logs = await loadPrintLogs()
+  const normalized = sessionId.trim().toUpperCase()
+  let changed = false
+  for (const log of logs) {
+    if (log.sessionId.trim().toUpperCase() === normalized) {
+      if (log.uploadStatus !== status) {
+        log.uploadStatus = status
+        changed = true
+      }
+    }
+  }
+  if (!changed) return
+  await fs.writeFile(
+    getPrintLogsFilePath(),
+    JSON.stringify(logs, null, 2),
+    'utf-8'
+  )
+}
+
+export async function deletePrintLogsBySessionIds(
+  sessionIds: string[]
+): Promise<number> {
+  const targets = new Set(sessionIds.map((id) => id.trim().toUpperCase()))
+  if (targets.size === 0) return 0
+  const logs = await loadPrintLogs()
+  const kept = logs.filter(
+    (entry) => !targets.has(entry.sessionId.trim().toUpperCase())
+  )
+  const removed = logs.length - kept.length
+  if (removed > 0) {
+    await fs.writeFile(
+      getPrintLogsFilePath(),
+      JSON.stringify(kept, null, 2),
+      'utf-8'
+    )
+  }
+  return removed
+}

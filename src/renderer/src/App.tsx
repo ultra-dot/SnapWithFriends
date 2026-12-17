@@ -1,0 +1,302 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  DEFAULT_BOOTH_SETTINGS,
+  type BoothSettings,
+  type CompositeResult,
+  type EventProfile,
+  type FilterId,
+  type FrameTemplate,
+  type SavedCapture,
+  type ScreenId,
+  type SlotEditConfig
+} from '../../shared/types'
+import { stopAllActiveCameraStreams } from './adapters/cameraAdapter'
+import { OperatorModal } from './components/OperatorModal'
+import { PinModal } from './components/PinModal'
+import { CaptureScreen } from './screens/CaptureScreen'
+import { FrameSelectionScreen } from './screens/FrameSelectionScreen'
+import { IdleScreen } from './screens/IdleScreen'
+import { PaymentScreen } from './screens/PaymentScreen'
+import { PrintingScreen } from './screens/PrintingScreen'
+import { ReviewScreen } from './screens/ReviewScreen'
+
+export function App() {
+  const [settings, setSettings] = useState<BoothSettings>(DEFAULT_BOOTH_SETTINGS)
+  const [regularFrames, setRegularFrames] = useState<FrameTemplate[]>([])
+  const [kioskFrames, setKioskFrames] = useState<FrameTemplate[]>([])
+  const [events, setEvents] = useState<EventProfile[]>([])
+  const [screen, setScreen] = useState<ScreenId>('idle')
+
+  // Session state
+  const [sessionId, setSessionId] = useState('')
+  const [sessionEventId, setSessionEventId] = useState<string | null>(null)
+  const [sessionEventName, setSessionEventName] = useState<string | null>(null)
+  const [qrUrl, setQrUrl] = useState('')
+  const [copies, setCopies] = useState(1)
+  const [selectedFrame, setSelectedFrame] = useState<FrameTemplate | null>(null)
+  const [skippedFrameSelect, setSkippedFrameSelect] = useState(false)
+  const [captures, setCaptures] = useState<SavedCapture[]>([])
+  const [slotEdits, setSlotEdits] = useState<SlotEditConfig[] | null>(null)
+  const [retakeShotIndex, setRetakeShotIndex] = useState<number | null>(null)
+  const [retakesUsed, setRetakesUsed] = useState(0)
+  const [compositeResult, setCompositeResult] =
+    useState<CompositeResult | null>(null)
+  const [selectedFilter, setSelectedFilter] = useState<FilterId>('original')
+
+  // Operator modals
+  const [showPinModal, setShowPinModal] = useState(false)
+  const [showOperatorModal, setShowOperatorModal] = useState(false)
+
+  const refreshAll = useCallback(async () => {
+    const [loadedSettings, regFrames, activeKioskFrames, loadedEvents] =
+      await Promise.all([
+        window.swfApi.getSettings(),
+        window.swfApi.listFrames(),
+        window.swfApi.listKioskFrames(),
+        window.swfApi.listEvents()
+      ])
+    setSettings(loadedSettings)
+    setRegularFrames(regFrames)
+    setKioskFrames(activeKioskFrames)
+    setEvents(loadedEvents)
+  }, [])
+
+  useEffect(() => {
+    refreshAll().catch(() => {})
+  }, [refreshAll])
+
+  // Safety guarantee: hardware camera must never stay active outside CaptureScreen
+  useEffect(() => {
+    if (screen !== 'capture') {
+      stopAllActiveCameraStreams()
+    }
+  }, [screen])
+
+  const activeEvent = useMemo(
+    () =>
+      settings.mode === 'special-event' && settings.activeEventId
+        ? events.find((e) => e.id === settings.activeEventId) ?? null
+        : null,
+    [settings.mode, settings.activeEventId, events]
+  )
+
+  const handleUpdateSettings = useCallback(
+    async (patch: Partial<BoothSettings>) => {
+      const updated = await window.swfApi.updateSettings(patch)
+      setSettings(updated)
+      const activeKioskFrames = await window.swfApi.listKioskFrames()
+      setKioskFrames(activeKioskFrames)
+    },
+    []
+  )
+
+  const resetToIdle = useCallback(() => {
+    setScreen('idle')
+    setSessionId('')
+    setSessionEventId(null)
+    setSessionEventName(null)
+    setQrUrl('')
+    setSelectedFrame(null)
+    setSkippedFrameSelect(false)
+    setCaptures([])
+    setSlotEdits(null)
+    setRetakeShotIndex(null)
+    setRetakesUsed(0)
+    setCompositeResult(null)
+    setSelectedFilter('original')
+    setCopies(activeEvent?.defaultCopies ?? settings.defaultPrintCopies)
+  }, [activeEvent?.defaultCopies, settings.defaultPrintCopies])
+
+  const startNewSession = useCallback(async () => {
+    const [created, freshKioskFrames] = await Promise.all([
+      window.swfApi.createSession(),
+      window.swfApi.listKioskFrames()
+    ])
+    setKioskFrames(freshKioskFrames)
+    setSessionId(created.sessionId)
+    setSessionEventId(created.eventId)
+    setSessionEventName(created.eventName)
+    setQrUrl(created.qrUrl)
+    setCaptures([])
+    setSlotEdits(null)
+    setRetakeShotIndex(null)
+    setRetakesUsed(0)
+    setCompositeResult(null)
+    setSelectedFilter('original')
+    setSkippedFrameSelect(false)
+
+    if (settings.mode === 'special-event' && activeEvent) {
+      setCopies(activeEvent.defaultCopies)
+      const enabledFrames = freshKioskFrames.filter((f) => f.enabled)
+      if (activeEvent.autoSkipSingleFrame && enabledFrames.length === 1) {
+        setSelectedFrame(enabledFrames[0])
+        setSkippedFrameSelect(true)
+        setScreen('capture')
+        return
+      }
+      setScreen('frame-select')
+      return
+    }
+
+    setCopies(settings.defaultPrintCopies)
+    if (settings.mode === 'event') {
+      setScreen('frame-select')
+    } else {
+      setScreen('payment')
+    }
+  }, [settings.mode, settings.defaultPrintCopies, activeEvent])
+
+  const themeClass = settings.themePreset === 'dark' ? 'swf-theme-dark' : ''
+
+  return (
+    <div className={themeClass}>
+      {screen === 'idle' && (
+        <IdleScreen
+          settings={settings}
+          frames={kioskFrames}
+          eventTitle={activeEvent?.showTitleOnIdle ? activeEvent.name : null}
+          onStart={startNewSession}
+          onOpenOperatorPin={() => setShowPinModal(true)}
+        />
+      )}
+
+      {screen === 'payment' && (
+        <PaymentScreen
+          settings={settings}
+          initialCopies={copies}
+          onBack={resetToIdle}
+          onApproved={(chosenCopies) => {
+            setCopies(chosenCopies)
+            setScreen('frame-select')
+          }}
+        />
+      )}
+
+      {screen === 'frame-select' && (
+        <FrameSelectionScreen
+          settings={settings}
+          frames={kioskFrames}
+          selectedFrameId={selectedFrame?.id ?? null}
+          copies={copies}
+          onBack={() =>
+            setScreen(settings.mode === 'self-service' ? 'payment' : 'idle')
+          }
+          onSelectFrame={(frame) => {
+            setSelectedFrame(frame)
+            setSlotEdits(null)
+            setRetakeShotIndex(null)
+            setScreen('capture')
+          }}
+        />
+      )}
+
+      {screen === 'capture' && selectedFrame && (
+        <CaptureScreen
+          settings={settings}
+          sessionId={sessionId}
+          eventId={sessionEventId}
+          frame={selectedFrame}
+          initialFilter={selectedFilter}
+          retakeShotIndex={retakeShotIndex}
+          existingCaptures={captures}
+          onBack={() => {
+            if (retakeShotIndex !== null) {
+              // Cancel selective retake without spending retake quota
+              setRetakeShotIndex(null)
+              setScreen('review')
+            } else if (skippedFrameSelect) {
+              resetToIdle()
+            } else {
+              setScreen('frame-select')
+            }
+          }}
+          onComplete={(takenShots, chosenFilter) => {
+            setCaptures(takenShots)
+            setSelectedFilter(chosenFilter)
+            if (retakeShotIndex !== null) {
+              const replacedIdx = retakeShotIndex
+              setRetakesUsed((r) => r + 1)
+              setRetakeShotIndex(null)
+              // Reset pan/zoom ONLY on slots showing the newly retaken photo
+              setSlotEdits((prev) =>
+                prev
+                  ? prev.map((e) =>
+                      e.photoIndex === replacedIdx
+                        ? { ...e, panX: 0, panY: 0, zoom: 1 }
+                        : e
+                    )
+                  : null
+              )
+            } else {
+              setSlotEdits(null)
+            }
+            setScreen('review')
+          }}
+        />
+      )}
+
+      {screen === 'review' && selectedFrame && (
+        <ReviewScreen
+          settings={settings}
+          sessionId={sessionId}
+          eventId={sessionEventId}
+          frame={selectedFrame}
+          captures={captures}
+          initialFilter={selectedFilter}
+          initialSlotEdits={slotEdits}
+          copies={copies}
+          retakesUsed={retakesUsed}
+          onRetakeShot={(photoIdx, currentEdits, currentFilter) => {
+            setSlotEdits(currentEdits)
+            setSelectedFilter(currentFilter)
+            setRetakeShotIndex(photoIdx)
+            setScreen('capture')
+          }}
+          onConfirmPrint={(result, filter, finalEdits) => {
+            setSlotEdits(finalEdits)
+            setCompositeResult(result)
+            setSelectedFilter(filter)
+            setScreen('printing')
+          }}
+        />
+      )}
+
+      {screen === 'printing' && selectedFrame && compositeResult && (
+        <PrintingScreen
+          settings={settings}
+          sessionId={sessionId}
+          eventId={sessionEventId}
+          eventName={sessionEventName}
+          qrUrl={qrUrl}
+          frame={selectedFrame}
+          compositeResult={compositeResult}
+          filter={selectedFilter}
+          copies={copies}
+          onDone={resetToIdle}
+        />
+      )}
+
+      {showPinModal && (
+        <PinModal
+          onClose={() => setShowPinModal(false)}
+          onVerified={() => {
+            setShowPinModal(false)
+            refreshAll().catch(() => {})
+            setShowOperatorModal(true)
+          }}
+        />
+      )}
+
+      {showOperatorModal && (
+        <OperatorModal
+          settings={settings}
+          frames={regularFrames}
+          events={events}
+          onUpdateSettings={handleUpdateSettings}
+          onRefreshAll={refreshAll}
+          onClose={() => setShowOperatorModal(false)}
+        />
+      )}
+    </div>
+  )
+}

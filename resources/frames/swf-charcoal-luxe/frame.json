@@ -1,0 +1,42 @@
+{
+  "id": "swf-charcoal-luxe",
+  "name": "Charcoal Luxe",
+  "subtitle": "4R Dual Strip • 4 Foto",
+  "format": "strip-2x6",
+  "shotCount": 4,
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "badgeColor": "purple",
+  "slots": [
+    {
+      "shotIndex": 0,
+      "x": 55,
+      "y": 172,
+      "width": 520,
+      "height": 790
+    },
+    {
+      "shotIndex": 1,
+      "x": 55,
+      "y": 974,
+      "width": 520,
+      "height": 790
+    },
+    {
+      "shotIndex": 2,
+      "x": 625,
+      "y": 172,
+      "width": 520,
+      "height": 790
+    },
+    {
+      "shotIndex": 3,
+      "x": 625,
+      "y": 974,
+      "width": 520,
+      "height": 790
+    }
+  ],
+  "overlayFile": "overlay.png",
+  "previewFile": "preview.png"
+}
