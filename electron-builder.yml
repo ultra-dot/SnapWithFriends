@@ -8,6 +8,7 @@ files:
   - out/**
   - package.json
   - '!cloud-gallery-worker/**'
+  - '!docs/**'
   - '!Reference/**'
   - '!scripts/**'
   - '!src/**'
