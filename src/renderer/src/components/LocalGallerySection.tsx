@@ -6,6 +6,7 @@ import {
   Eye,
   FolderOpen,
   Printer,
+  QrCode,
   RefreshCw,
   Search,
   Sparkles,
@@ -18,6 +19,7 @@ import type {
   LocalGalleryOverview,
   LocalGallerySession
 } from '../../../shared/types'
+import { QrCodeBox } from './QrCodeBox'
 
 interface LocalGallerySectionProps {
   events: EventProfile[]
@@ -71,6 +73,9 @@ export function LocalGallerySection({
   const [exportingCsv, setExportingCsv] = useState(false)
   const [previewSession, setPreviewSession] =
     useState<LocalGallerySession | null>(null)
+  const [qrModalSession, setQrModalSession] =
+    useState<LocalGallerySession | null>(null)
+  const [qrModalSvg, setQrModalSvg] = useState('')
 
   const inputBg = isDark ? '#141415' : '#F8F8F6'
 
@@ -237,6 +242,17 @@ export function LocalGallerySection({
     window.setTimeout(() => {
       setCopiedId((prev) => (prev === session.sessionId ? null : prev))
     }, 1800)
+  }
+
+  async function handleOpenQrModal(session: LocalGallerySession) {
+    setQrModalSession(session)
+    setQrModalSvg('')
+    try {
+      const svg = await window.swfApi.generateQrSvg(session.qrUrl)
+      setQrModalSvg(svg)
+    } catch {
+      onNotify('Gagal membuat QR Code')
+    }
   }
 
   async function handleCleanupTemp() {
@@ -674,6 +690,20 @@ export function LocalGallerySection({
 
                   <button
                     type="button"
+                    onClick={() => handleOpenQrModal(session)}
+                    title="Tampilkan QR Sesi"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-[7px] border cursor-pointer"
+                    style={{
+                      background: 'transparent',
+                      borderColor: 'var(--swf-border)',
+                      color: 'var(--swf-ink)'
+                    }}
+                  >
+                    <QrCode size={13} />
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleCopyQr(session)}
                     title="Salin Link QR"
                     className="inline-flex items-center justify-center w-8 h-8 rounded-[7px] border cursor-pointer"
@@ -818,6 +848,19 @@ export function LocalGallerySection({
                 </button>
                 <button
                   type="button"
+                  onClick={() => handleOpenQrModal(previewSession)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[7px] text-xs font-semibold border cursor-pointer"
+                  style={{
+                    background: 'transparent',
+                    borderColor: 'var(--swf-border)',
+                    color: 'var(--swf-ink)'
+                  }}
+                >
+                  <QrCode size={13} />
+                  QR Sesi
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleOpenFolder(previewSession.sessionId)}
                   className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[7px] text-xs font-semibold border cursor-pointer"
                   style={{
@@ -846,9 +889,19 @@ export function LocalGallerySection({
             </div>
 
             <div className="grid grid-cols-[260px_1fr] gap-5 p-5 overflow-y-auto">
-              {/* Left: Photo Strip */}
+              {/* Left: Photo Strip (or looping Live Photo Video if available) */}
               <div className="flex flex-col items-center">
-                {previewSession.stripUrl ? (
+                {previewSession.liveVideoUrl ? (
+                  <video
+                    src={previewSession.liveVideoUrl}
+                    poster={previewSession.stripUrl ?? undefined}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="w-full max-h-[420px] object-contain rounded-[4px] shadow-xl"
+                  />
+                ) : previewSession.stripUrl ? (
                   <img
                     src={previewSession.stripUrl}
                     alt={previewSession.sessionId}
@@ -906,6 +959,102 @@ export function LocalGallerySection({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Session QR Modal (for guests returning to re-scan) */}
+      {qrModalSession && (
+        <div
+          className="fixed inset-0 z-[70] grid place-items-center p-6"
+          style={{ background: 'rgba(0,0,0,0.72)' }}
+          onClick={() => setQrModalSession(null)}
+        >
+          <div
+            className="w-full max-w-[390px] rounded-[14px] border p-6 flex flex-col items-center text-center"
+            style={{
+              background: isDark ? '#18181A' : '#FFFFFF',
+              borderColor: 'var(--swf-border)',
+              color: 'var(--swf-ink)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between mb-4">
+              <div className="text-left">
+                <div className="font-mono text-sm font-bold">
+                  {qrModalSession.sessionId}
+                </div>
+                <div
+                  className="text-xs truncate max-w-[260px]"
+                  style={{ color: 'var(--swf-muted)' }}
+                >
+                  {qrModalSession.eventName} · {qrModalSession.frameName}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalSession(null)}
+                aria-label="Tutup QR"
+                className="w-8 h-8 rounded-[7px] grid place-items-center border cursor-pointer"
+                style={{
+                  background: 'transparent',
+                  borderColor: 'var(--swf-border)',
+                  color: 'var(--swf-ink)'
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <QrCodeBox
+              svg={qrModalSvg}
+              size={250}
+              badgeText="SWF"
+              label={`QR Sesi ${qrModalSession.sessionId}`}
+            />
+
+            <p
+              className="mt-4 mb-0 text-xs font-mono break-all"
+              style={{ color: 'var(--swf-muted)' }}
+            >
+              {qrModalSession.qrUrl.replace(/^https?:\/\//, '')}
+            </p>
+
+            {qrModalSession.uploadStatus !== 'uploaded' && (
+              <p
+                className="mt-2 mb-0 text-[11px] font-medium"
+                style={{ color: '#B45309' }}
+              >
+                Status cloud: {formatStatusLabel(qrModalSession.uploadStatus)} — pastikan sesi sudah terunggah agar bisa dibuka dari HP tamu.
+              </p>
+            )}
+
+            <div className="mt-5 w-full grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleCopyQr(qrModalSession)}
+                className="inline-flex items-center justify-center gap-1.5 h-10 rounded-[8px] text-xs font-semibold border cursor-pointer"
+                style={{
+                  background: 'transparent',
+                  borderColor: 'var(--swf-border)',
+                  color: 'var(--swf-ink)'
+                }}
+              >
+                <Copy size={13} />
+                Salin Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrModalSession(null)}
+                className="h-10 rounded-[8px] text-xs font-semibold border-0 cursor-pointer"
+                style={{
+                  background: 'var(--swf-coral)',
+                  color: 'var(--swf-on-primary)'
+                }}
+              >
+                Tutup
+              </button>
             </div>
           </div>
         </div>

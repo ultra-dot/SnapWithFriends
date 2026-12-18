@@ -138,6 +138,7 @@ body,
 
 .swf-card {
   background: var(--swf-surface-glass);
+  color: var(--swf-ink);
   border: 1px solid var(--swf-border);
   border-radius: var(--swf-radius);
   box-shadow: var(--swf-shadow);

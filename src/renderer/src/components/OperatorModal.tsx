@@ -606,6 +606,22 @@ export function OperatorModal({
                 />
               </SettingRow>
 
+              <SettingRow
+                label="Lanjut foto otomatis"
+                hint="Otomatis beruntun atau tamu tekan tombol tiap foto"
+              >
+                <SegmentedControl
+                  value={settings.autoAdvanceShots ?? true ? 'auto' : 'manual'}
+                  options={[
+                    { value: 'auto', label: 'Otomatis' },
+                    { value: 'manual', label: 'Per Foto' }
+                  ]}
+                  onChange={(v) =>
+                    onUpdateSettings({ autoAdvanceShots: v === 'auto' })
+                  }
+                />
+              </SettingRow>
+
               <SettingRow label="Jeda antar foto" hint="Waktu ganti pose">
                 <SegmentedControl
                   value={settings.interShotDelaySeconds}
@@ -616,6 +632,55 @@ export function OperatorModal({
                   onChange={(v) =>
                     onUpdateSettings({ interShotDelaySeconds: v })
                   }
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Maks. add-on cetak (Self-Service)"
+                hint="Batas lembar tambahan saat popup cetak (0 = matikan add-on)"
+              >
+                <div className="inline-flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={settings.maxAddOnCopies ?? 10}
+                    onChange={(e) => {
+                      const val = Math.max(
+                        0,
+                        Math.min(20, Number.parseInt(e.target.value, 10) || 0)
+                      )
+                      onUpdateSettings({ maxAddOnCopies: val })
+                    }}
+                    className="w-20 h-9 px-3 rounded-[8px] border text-xs font-semibold text-center outline-none"
+                    style={{
+                      background: isDark ? '#141415' : '#F8F8F6',
+                      borderColor: 'var(--swf-border)',
+                      color: 'var(--swf-ink)'
+                    }}
+                  />
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--swf-muted)' }}
+                  >
+                    lembar
+                  </span>
+                </div>
+              </SettingRow>
+
+              <SettingRow
+                label="Maks. cetak (Mode Event)"
+                hint="Batas jumlah lembar yang bisa dipilih tamu sebelum print"
+              >
+                <SegmentedControl
+                  value={settings.maxEventCopies ?? 4}
+                  options={[
+                    { value: 1, label: '1' },
+                    { value: 2, label: '2' },
+                    { value: 3, label: '3' },
+                    { value: 4, label: '4' }
+                  ]}
+                  onChange={(v) => onUpdateSettings({ maxEventCopies: v })}
                 />
               </SettingRow>
 

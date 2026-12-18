@@ -18,6 +18,7 @@ export const IPC_CHANNELS = {
 
   SESSION_CREATE: 'swf:session:create',
   SESSION_SAVE_CAPTURE: 'swf:session:save-capture',
+  SESSION_SAVE_LIVE_VIDEO: 'swf:session:save-live-video',
   SESSION_COMPOSITE: 'swf:session:composite',
   SESSION_GENERATE_QR: 'swf:session:generate-qr',
 

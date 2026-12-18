@@ -36,6 +36,13 @@ export function App() {
   const [selectedFrame, setSelectedFrame] = useState<FrameTemplate | null>(null)
   const [skippedFrameSelect, setSkippedFrameSelect] = useState(false)
   const [captures, setCaptures] = useState<SavedCapture[]>([])
+  const [liveClips, setLiveClips] = useState<
+    Array<HTMLCanvasElement[] | null>
+  >([])
+  const [liveVideo, setLiveVideo] = useState<{
+    filePath: string
+    mediaUrl: string
+  } | null>(null)
   const [slotEdits, setSlotEdits] = useState<SlotEditConfig[] | null>(null)
   const [retakeShotIndex, setRetakeShotIndex] = useState<number | null>(null)
   const [retakesUsed, setRetakesUsed] = useState(0)
@@ -99,6 +106,8 @@ export function App() {
     setSelectedFrame(null)
     setSkippedFrameSelect(false)
     setCaptures([])
+    setLiveClips([])
+    setLiveVideo(null)
     setSlotEdits(null)
     setRetakeShotIndex(null)
     setRetakesUsed(0)
@@ -118,6 +127,8 @@ export function App() {
     setSessionEventName(created.eventName)
     setQrUrl(created.qrUrl)
     setCaptures([])
+    setLiveClips([])
+    setLiveVideo(null)
     setSlotEdits(null)
     setRetakeShotIndex(null)
     setRetakesUsed(0)
@@ -199,6 +210,7 @@ export function App() {
           initialFilter={selectedFilter}
           retakeShotIndex={retakeShotIndex}
           existingCaptures={captures}
+          existingLiveClips={liveClips}
           onBack={() => {
             if (retakeShotIndex !== null) {
               // Cancel selective retake without spending retake quota
@@ -210,8 +222,9 @@ export function App() {
               setScreen('frame-select')
             }
           }}
-          onComplete={(takenShots, chosenFilter) => {
+          onComplete={(takenShots, chosenFilter, takenClips) => {
             setCaptures(takenShots)
+            setLiveClips(takenClips)
             setSelectedFilter(chosenFilter)
             if (retakeShotIndex !== null) {
               const replacedIdx = retakeShotIndex
@@ -242,9 +255,11 @@ export function App() {
           eventId={sessionEventId}
           frame={selectedFrame}
           captures={captures}
+          liveClips={liveClips}
           initialFilter={selectedFilter}
           initialSlotEdits={slotEdits}
           copies={copies}
+          onChangeCopies={setCopies}
           retakesUsed={retakesUsed}
           onRetakeShot={(photoIdx, currentEdits, currentFilter) => {
             setSlotEdits(currentEdits)
@@ -252,9 +267,10 @@ export function App() {
             setRetakeShotIndex(photoIdx)
             setScreen('capture')
           }}
-          onConfirmPrint={(result, filter, finalEdits) => {
+          onConfirmPrint={(result, filter, finalEdits, savedLive) => {
             setSlotEdits(finalEdits)
             setCompositeResult(result)
+            setLiveVideo(savedLive ?? null)
             setSelectedFilter(filter)
             setScreen('printing')
           }}
@@ -270,6 +286,8 @@ export function App() {
           qrUrl={qrUrl}
           frame={selectedFrame}
           compositeResult={compositeResult}
+          liveVideoPath={liveVideo?.filePath ?? null}
+          liveVideoUrl={liveVideo?.mediaUrl ?? null}
           filter={selectedFilter}
           copies={copies}
           onDone={resetToIdle}

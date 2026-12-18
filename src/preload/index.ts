@@ -57,6 +57,12 @@ export interface SwfApi {
     bytes: Uint8Array
     eventId?: string | null
   }) => Promise<SavedCapture>
+  saveLiveVideo: (payload: {
+    sessionId: string
+    bytes: Uint8Array
+    ext?: 'mp4' | 'webm'
+    eventId?: string | null
+  }) => Promise<{ filePath: string; mediaUrl: string }>
   compositeSession: (req: CompositeRequest) => Promise<CompositeResult>
   generateQrSvg: (url: string) => Promise<string>
 
@@ -168,6 +174,8 @@ const swfApi: SwfApi = {
   createSession: () => ipcRenderer.invoke(IPC_CHANNELS.SESSION_CREATE),
   saveCapture: (payload) =>
     ipcRenderer.invoke(IPC_CHANNELS.SESSION_SAVE_CAPTURE, payload),
+  saveLiveVideo: (payload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SESSION_SAVE_LIVE_VIDEO, payload),
   compositeSession: (req) =>
     ipcRenderer.invoke(IPC_CHANNELS.SESSION_COMPOSITE, req),
   generateQrSvg: (url) =>

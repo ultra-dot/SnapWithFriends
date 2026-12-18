@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/types'
 import { WebcamAdapter } from '../adapters/cameraAdapter'
 import { SwfLogo } from '../components/SwfLogo'
+import { LiveClipRecorder } from '../utils/livePhotoRenderer'
 import { playCountdownBeep, playShutterSound } from '../utils/sound'
 
 interface CaptureScreenProps {
@@ -25,8 +26,13 @@ interface CaptureScreenProps {
   /** When set (0-based), captures ONLY this single replacement photo and returns to Review */
   retakeShotIndex?: number | null
   existingCaptures?: SavedCapture[]
+  existingLiveClips?: Array<HTMLCanvasElement[] | null>
   onBack: () => void
-  onComplete: (captures: SavedCapture[], chosenFilter: FilterId) => void
+  onComplete: (
+    captures: SavedCapture[],
+    chosenFilter: FilterId,
+    liveClips: Array<HTMLCanvasElement[] | null>
+  ) => void
 }
 
 type CapturePhase = 'ready' | 'countdown' | 'capturing' | 'pause' | 'done'
@@ -86,6 +92,7 @@ export function CaptureScreen({
   initialFilter = 'original',
   retakeShotIndex = null,
   existingCaptures,
+  existingLiveClips,
   onBack,
   onComplete
 }: CaptureScreenProps) {
@@ -93,9 +100,13 @@ export function CaptureScreen({
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const adapterRef = useRef<WebcamAdapter | null>(null)
+  const liveRecorderRef = useRef<LiveClipRecorder | null>(null)
   const cancelledRef = useRef(false)
   const capturesRef = useRef<SavedCapture[]>(
     isSingleRetake && existingCaptures ? [...existingCaptures] : []
+  )
+  const liveClipsRef = useRef<Array<HTMLCanvasElement[] | null>>(
+    isSingleRetake && existingLiveClips ? [...existingLiveClips] : []
   )
 
   const [mirror, setMirror] = useState(settings.mirrorLiveView)
@@ -103,6 +114,7 @@ export function CaptureScreen({
     settings.countdownSeconds
   )
   const [liveFilter, setLiveFilter] = useState<FilterId>(initialFilter)
+  const autoAdvance = settings.autoAdvanceShots ?? true
   const [cameraReady, setCameraReady] = useState(false)
   const [usingFallback, setUsingFallback] = useState(false)
 
@@ -128,6 +140,8 @@ export function CaptureScreen({
     cancelledRef.current = false
     const adapter = new WebcamAdapter()
     adapterRef.current = adapter
+    const liveRecorder = new LiveClipRecorder()
+    liveRecorderRef.current = liveRecorder
 
     const videoEl = videoRef.current
     if (videoEl) {
@@ -135,8 +149,12 @@ export function CaptureScreen({
         .startLiveView(videoEl, settings.selectedCameraDeviceId)
         .then(() => {
           if (cancelledRef.current) return
-          setUsingFallback(adapter.isUsingFallback())
+          const isFallback = adapter.isUsingFallback()
+          setUsingFallback(isFallback)
           setCameraReady(true)
+          if (!isFallback) {
+            liveRecorder.start(videoEl, mirror)
+          }
         })
         .catch(() => {
           if (cancelledRef.current) return
@@ -147,9 +165,15 @@ export function CaptureScreen({
 
     return () => {
       cancelledRef.current = true
+      liveRecorder.stop()
       adapter.stopLiveView()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.selectedCameraDeviceId])
+
+  useEffect(() => {
+    liveRecorderRef.current?.setMirror(mirror)
+  }, [mirror])
 
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -166,6 +190,9 @@ export function CaptureScreen({
       if (settings.shutterSound) {
         playShutterSound()
       }
+
+      // Freeze the last ~1.5 seconds of live camera frames right at shutter time
+      const frozenClip = liveRecorderRef.current?.snapshotClip() ?? []
 
       const bytes = await adapterRef.current.captureJpegBytes(
         videoRef.current,
@@ -185,8 +212,15 @@ export function CaptureScreen({
         const next = [...capturesRef.current]
         next[shotIdx] = saved
         capturesRef.current = next
+        const nextClips = [...liveClipsRef.current]
+        nextClips[shotIdx] = frozenClip.length > 0 ? frozenClip : null
+        liveClipsRef.current = nextClips
       } else {
         capturesRef.current = [...capturesRef.current, saved]
+        liveClipsRef.current = [
+          ...liveClipsRef.current,
+          frozenClip.length > 0 ? frozenClip : null
+        ]
       }
       setCaptures(capturesRef.current)
       return true
@@ -196,12 +230,13 @@ export function CaptureScreen({
 
   const finishSequence = useCallback(async () => {
     if (cancelledRef.current) return
+    liveRecorderRef.current?.stop()
     adapterRef.current?.stopLiveView()
     window.swfApi.stopHotFolderWatch().catch(() => {})
     setPhase('done')
     await sleep(700)
     if (!cancelledRef.current) {
-      onComplete(capturesRef.current, liveFilter)
+      onComplete(capturesRef.current, liveFilter, liveClipsRef.current)
     }
   }, [onComplete, liveFilter])
 
@@ -233,6 +268,10 @@ export function CaptureScreen({
           mediaUrl: photo.mediaUrl
         }
         capturesRef.current = next
+        const frozenClip = liveRecorderRef.current?.snapshotClip() ?? []
+        const nextClips = [...liveClipsRef.current]
+        nextClips[retakeShotIndex] = frozenClip.length > 0 ? frozenClip : null
+        liveClipsRef.current = nextClips
         setCaptures(next)
         finishSequence()
         return
@@ -241,6 +280,7 @@ export function CaptureScreen({
       const nextIdx = capturesRef.current.length
       if (nextIdx >= totalShots) return
 
+      const frozenClip = liveRecorderRef.current?.snapshotClip() ?? []
       const next = [
         ...capturesRef.current,
         {
@@ -250,6 +290,10 @@ export function CaptureScreen({
         }
       ]
       capturesRef.current = next
+      liveClipsRef.current = [
+        ...liveClipsRef.current,
+        frozenClip.length > 0 ? frozenClip : null
+      ]
       setCaptures(next)
 
       if (next.length >= totalShots) {
@@ -304,8 +348,23 @@ export function CaptureScreen({
     const startIdx = capturesRef.current.length
     if (startIdx >= totalShots) return
 
-    // No-Timer (Manual Shutter): instant single shot, wait for next tap/Space
-    if (countdownSec === 0) {
+    // Single-shot manual trigger: No-Timer OR "Per Foto" manual advance mode
+    if (countdownSec === 0 || !autoAdvance) {
+      if (countdownSec > 0) {
+        setCurrentShotIndex(startIdx)
+        setPhase('countdown')
+        for (let sec: number = countdownSec; sec >= 1; sec--) {
+          if (cancelledRef.current) return
+          setCountdownValue(sec)
+          if (settings.shutterSound) {
+            playCountdownBeep(sec === 1)
+          }
+          await sleep(1000)
+        }
+        if (cancelledRef.current) return
+        setCountdownValue(null)
+      }
+
       const ok = await takeSingleShot(startIdx, false)
       if (!ok || cancelledRef.current) return
 
@@ -353,6 +412,7 @@ export function CaptureScreen({
     retakeShotIndex,
     totalShots,
     countdownSec,
+    autoAdvance,
     settings.shutterSound,
     settings.interShotDelaySeconds,
     takeSingleShot,
@@ -386,7 +446,7 @@ export function CaptureScreen({
           : `Retake Foto #${retakeShotIndex + 1}`
         : phase !== 'ready'
           ? `Foto ${currentShotIndex + 1} / ${totalShots}`
-          : countdownSec === 0
+          : countdownSec === 0 || !autoAdvance
             ? captures.length === 0
               ? 'Ambil Foto 1'
               : `Ambil Foto ${nextShotNumber} / ${totalShots}`
@@ -395,7 +455,7 @@ export function CaptureScreen({
               : `Lanjut Foto ${nextShotNumber} / ${totalShots}`
 
   return (
-    <main className="kiosk-shell animate-screen-enter grid grid-cols-[224px_1fr_230px] grid-rows-[auto_1fr] gap-4 px-6 py-5">
+    <main className="kiosk-shell animate-screen-enter grid grid-cols-[224px_1fr_276px] grid-rows-[auto_1fr] gap-4 px-6 py-5">
       {/* Header */}
       <header className="col-span-3 grid grid-cols-3 items-center">
         <button
@@ -679,71 +739,86 @@ export function CaptureScreen({
         </button>
       </section>
 
-      {/* Right Panel: Shot Progress */}
+      {/* Right Panel: Live Frame Preview (photos stick directly into the selected frame slots) */}
       <aside className="swf-card p-4 flex flex-col min-h-0">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between mb-3 shrink-0">
           <span
-            className="text-xs font-semibold"
+            className="text-xs font-semibold truncate pr-2"
             style={{ color: 'var(--swf-muted)' }}
           >
-            Hasil foto
+            {frame.name}
           </span>
-          <strong className="font-display text-lg">
+          <strong className="font-display text-base shrink-0">
             {captures.length}/{totalShots}
           </strong>
         </div>
 
-        <div
-          className={`flex-1 min-h-0 gap-2.5 ${
-            totalShots > 4
-              ? 'grid grid-cols-2 grid-rows-3'
-              : 'flex flex-col'
-          }`}
-        >
-          {Array.from({ length: totalShots }).map((_, idx) => {
-            const shot = captures[idx]
-            const isRetakeTarget = isSingleRetake && retakeShotIndex === idx
-            const isCurrent =
-              isRetakeTarget || (isBusy && idx === currentShotIndex && !shot)
-            return (
-              <div
-                key={idx}
-                className="relative flex-1 min-h-0 rounded-[8px] overflow-hidden grid place-items-center border-2 transition-all"
-                style={{
-                  background: 'var(--swf-surface-subtle)',
-                  borderColor: isRetakeTarget
-                    ? '#16A34A'
-                    : shot
-                      ? 'var(--swf-coral)'
-                      : isCurrent
-                        ? 'var(--swf-purple)'
-                        : 'transparent',
-                  opacity: isSingleRetake && !isRetakeTarget ? 0.45 : 1
-                }}
-              >
-                {shot ? (
-                  <img
-                    key={shot.mediaUrl}
-                    src={shot.mediaUrl}
-                    alt={`Foto ${idx + 1}`}
-                    className="animate-slot-drop w-full h-full object-cover"
-                    style={{ filter: activeFilterObj.cssFilter }}
-                  />
-                ) : (
-                  <span
-                    className="font-display text-2xl font-bold"
-                    style={{
-                      color: isCurrent
-                        ? 'var(--swf-purple)'
-                        : 'var(--swf-muted)'
-                    }}
-                  >
-                    {idx + 1}
-                  </span>
-                )}
-              </div>
-            )
-          })}
+        <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
+          <div
+            className="relative rounded-[4px] overflow-hidden shadow-xl select-none shrink-0"
+            style={{
+              width: `min(100%, calc(68vh * ${frame.canvasWidth} / ${frame.canvasHeight}))`,
+              aspectRatio: `${frame.canvasWidth} / ${frame.canvasHeight}`,
+              background: '#FAFAF7'
+            }}
+          >
+            {/* Layer 1: Captured photos slotted directly into each frame opening */}
+            {frame.slots.map((slot, slotIdx) => {
+              const shot = captures[slot.shotIndex]
+              const isRetakeTarget =
+                isSingleRetake && retakeShotIndex === slot.shotIndex
+              const activeTargetShot = isSingleRetake
+                ? retakeShotIndex
+                : captures.length
+              const isNextTarget =
+                !shot && slot.shotIndex === activeTargetShot
+
+              return (
+                <div
+                  key={`live-slot-${slotIdx}`}
+                  className="absolute overflow-hidden grid place-items-center transition-colors"
+                  style={{
+                    left: `${(slot.x / frame.canvasWidth) * 100}%`,
+                    top: `${(slot.y / frame.canvasHeight) * 100}%`,
+                    width: `${(slot.width / frame.canvasWidth) * 100}%`,
+                    height: `${(slot.height / frame.canvasHeight) * 100}%`,
+                    background: isNextTarget
+                      ? 'rgba(20, 20, 22, 0.14)'
+                      : 'rgba(20, 20, 22, 0.06)',
+                    opacity: isSingleRetake && !isRetakeTarget ? 0.55 : 1
+                  }}
+                >
+                  {shot ? (
+                    <img
+                      key={shot.mediaUrl}
+                      src={shot.mediaUrl}
+                      alt={`Foto ${slot.shotIndex + 1}`}
+                      draggable={false}
+                      className="animate-slot-drop w-full h-full object-cover block"
+                      style={{ filter: activeFilterObj.cssFilter }}
+                    />
+                  ) : (
+                    <span
+                      className="font-display text-sm font-bold"
+                      style={{
+                        color: isNextTarget ? '#141416' : 'rgba(20, 20, 22, 0.42)'
+                      }}
+                    >
+                      #{slot.shotIndex + 1}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+
+            {/* Layer 2: Official Frame Overlay PNG on top */}
+            <img
+              src={frame.overlayUrl}
+              alt={frame.name}
+              draggable={false}
+              className="pointer-events-none absolute inset-0 w-full h-full object-fill block z-10"
+            />
+          </div>
         </div>
       </aside>
     </main>

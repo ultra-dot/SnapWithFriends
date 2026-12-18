@@ -17,6 +17,8 @@ interface PrintingScreenProps {
   qrUrl: string
   frame: FrameTemplate
   compositeResult: CompositeResult
+  liveVideoPath?: string | null
+  liveVideoUrl?: string | null
   filter: FilterId
   copies: number
   onDone: () => void
@@ -30,6 +32,8 @@ export function PrintingScreen({
   qrUrl,
   frame,
   compositeResult,
+  liveVideoPath,
+  liveVideoUrl,
   filter,
   copies,
   onDone
@@ -58,6 +62,7 @@ export function PrintingScreen({
         filePath: compositeResult.printPath,
         webStripPath: compositeResult.webPath,
         webRawPaths: compositeResult.webRawPaths,
+        liveVideoPath: liveVideoPath ?? null,
         copies,
         frameName: frame.name,
         frameFormat: frame.format,
@@ -81,6 +86,7 @@ export function PrintingScreen({
     compositeResult.printPath,
     compositeResult.webPath,
     compositeResult.webRawPaths,
+    liveVideoPath,
     copies,
     frame.name,
     frame.format,
@@ -136,12 +142,24 @@ export function PrintingScreen({
             aria-hidden="true"
           />
           <div className="flex-1 min-h-0 w-full flex items-start justify-center overflow-hidden pt-2 pb-3 px-4">
-            <img
-              src={compositeResult.webUrl}
-              alt="Hasil akhir"
-              draggable={false}
-              className="animate-printer-eject h-full max-h-full max-w-full w-auto object-contain rounded-[4px] shadow-2xl block"
-            />
+            {liveVideoUrl ? (
+              <video
+                src={liveVideoUrl}
+                poster={compositeResult.webUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="animate-printer-eject h-full max-h-full max-w-full w-auto object-contain rounded-[4px] shadow-2xl block"
+              />
+            ) : (
+              <img
+                src={compositeResult.webUrl}
+                alt="Hasil akhir"
+                draggable={false}
+                className="animate-printer-eject h-full max-h-full max-w-full w-auto object-contain rounded-[4px] shadow-2xl block"
+              />
+            )}
           </div>
         </div>
 

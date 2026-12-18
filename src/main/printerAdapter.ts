@@ -157,7 +157,7 @@ async function printImageSilently4R(options: {
       });
     `)
 
-    const safeCopies = Math.max(1, Math.min(10, Math.round(options.copies || 1)))
+    const safeCopies = Math.max(1, Math.min(25, Math.round(options.copies || 1)))
 
     const result = await new Promise<{ success: boolean; reason?: string }>(
       (resolve) => {

@@ -244,6 +244,19 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
       }
     }
 
+    const printPathCandidate = printPath
+
+    let liveVideoPath: string | null = null
+    for (const lv of [
+      path.join(sessionDir, 'live-photo.mp4'),
+      path.join(sessionDir, 'live-photo.webm')
+    ]) {
+      if (await fileExists(lv)) {
+        liveVideoPath = lv
+        break
+      }
+    }
+
     sessions.push({
       sessionId: item.sessionId,
       qrUrl: item.qrUrl,
@@ -258,7 +271,8 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
       uploadStatus: item.uploadStatus,
       stripPath,
       stripUrl: stripPath ? absPathToMediaUrl(stripPath) : null,
-      printPath,
+      printPath: printPathCandidate,
+      liveVideoUrl: liveVideoPath ? absPathToMediaUrl(liveVideoPath) : null,
       rawPhotoUrls,
       sessionDir,
       totalBytes,
@@ -423,6 +437,12 @@ export async function reuploadLocalSession(
       .trim()
       .replace(/\/+$/, '')
 
+    const livePath = (await fileExists(path.join(target.sessionDir, 'live-photo.mp4')))
+      ? path.join(target.sessionDir, 'live-photo.mp4')
+      : (await fileExists(path.join(target.sessionDir, 'live-photo.webm')))
+        ? path.join(target.sessionDir, 'live-photo.webm')
+        : null
+
     enqueueUploadJob({
       sessionId: target.sessionId,
       qrUrl: `${baseGallery}/g/${target.sessionId.toUpperCase()}`,
@@ -433,7 +453,8 @@ export async function reuploadLocalSession(
       frameName: target.frameName,
       stripLabel: 'Photo Strip · 2×6',
       stripPath: target.stripPath,
-      rawPhotoPaths: poseFiles
+      rawPhotoPaths: poseFiles,
+      liveVideoPath: livePath
     })
   }
 

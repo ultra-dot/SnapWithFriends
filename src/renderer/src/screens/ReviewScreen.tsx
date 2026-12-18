@@ -3,9 +3,12 @@ import {
   ArrowRight,
   Check,
   Loader2,
+  Minus,
   Move,
+  Plus,
   Printer,
   RotateCcw,
+  X,
   ZoomIn
 } from 'lucide-react'
 import type {
@@ -16,7 +19,9 @@ import type {
   SavedCapture,
   SlotEditConfig
 } from '../../../shared/types'
+import qrisStaticImg from '../assets/payment/qris-static.png'
 import { SwfLogo } from '../components/SwfLogo'
+import { renderLivePhotoVideo } from '../utils/livePhotoRenderer'
 import { LIVE_FILTERS } from './CaptureScreen'
 
 interface ReviewScreenProps {
@@ -25,9 +30,11 @@ interface ReviewScreenProps {
   eventId?: string | null
   frame: FrameTemplate
   captures: SavedCapture[]
+  liveClips: Array<HTMLCanvasElement[] | null>
   initialFilter?: FilterId
   initialSlotEdits?: SlotEditConfig[] | null
   copies: number
+  onChangeCopies: (nextCopies: number) => void
   retakesUsed: number
   onRetakeShot: (
     photoIndex: number,
@@ -37,7 +44,8 @@ interface ReviewScreenProps {
   onConfirmPrint: (
     result: CompositeResult,
     filter: FilterId,
-    slotEdits: SlotEditConfig[]
+    slotEdits: SlotEditConfig[],
+    liveVideo?: { filePath: string; mediaUrl: string } | null
   ) => void
 }
 
@@ -63,8 +71,11 @@ export function ReviewScreen({
   eventId,
   frame,
   captures,
+  liveClips,
   initialFilter = 'original',
   initialSlotEdits,
+  copies,
+  onChangeCopies,
   retakesUsed,
   onRetakeShot,
   onConfirmPrint
@@ -83,6 +94,9 @@ export function ReviewScreen({
   >({})
   const [finalizing, setFinalizing] = useState(false)
   const [error, setError] = useState('')
+  const [printModalOpen, setPrintModalOpen] = useState(false)
+  const [pendingCopies, setPendingCopies] = useState(copies)
+  const baseCopiesRef = useRef(copies)
 
   const dragRef = useRef<{
     slotIdx: number
@@ -214,29 +228,68 @@ export function ReviewScreen({
     }
   }, [getSyncedSlotIndices])
 
-  async function handlePrintAndSoftcopy() {
+  function openPrintModal() {
     if (finalizing) return
+    setPendingCopies(copies)
+    setPrintModalOpen(true)
+  }
+
+  async function handleConfirmFinalPrint() {
+    if (finalizing) return
+    setPrintModalOpen(false)
+    onChangeCopies(pendingCopies)
     setFinalizing(true)
     setError('')
     try {
-      const fullResult = await window.swfApi.compositeSession({
-        sessionId,
-        frameId: frame.id,
-        photoPaths: captures.map((c) => c.filePath),
-        filter,
-        previewOnly: false,
-        eventId: eventId ?? null,
-        slotEdits
-      })
-      onConfirmPrint(fullResult, filter, slotEdits)
+      const [fullResult, savedLiveVideo] = await Promise.all([
+        window.swfApi.compositeSession({
+          sessionId,
+          frameId: frame.id,
+          photoPaths: captures.map((c) => c.filePath),
+          filter,
+          previewOnly: false,
+          eventId: eventId ?? null,
+          slotEdits
+        }),
+        renderLivePhotoVideo({
+          frame,
+          slotEdits,
+          liveClips,
+          stillMediaUrls: captures.map((c) => c.mediaUrl),
+          cssFilter: activeFilterObj.cssFilter
+        })
+          .then((rendered) =>
+            window.swfApi.saveLiveVideo({
+              sessionId,
+              bytes: rendered.bytes,
+              ext: rendered.ext,
+              eventId: eventId ?? null
+            })
+          )
+          .catch(() => null)
+      ])
+      onConfirmPrint(fullResult, filter, slotEdits, savedLiveVideo)
     } catch (err) {
       setError(`Gagal memproses file cetak: ${(err as Error).message}`)
       setFinalizing(false)
     }
   }
 
+  const isSelfService = settings.mode === 'self-service'
+  const baseCopies = Math.max(1, baseCopiesRef.current)
+  const minAllowedCopies = isSelfService ? baseCopies : 1
+  const maxAddOn = Math.max(0, settings.maxAddOnCopies ?? 10)
+  const maxAllowedCopies = isSelfService
+    ? baseCopies + maxAddOn
+    : Math.max(1, settings.maxEventCopies ?? 4)
+  const extraCopiesCount = isSelfService
+    ? Math.max(0, pendingCopies - baseCopies)
+    : 0
+  const addOnAmount = extraCopiesCount * settings.extraCopyPrice
+
   return (
-    <main className="kiosk-shell animate-screen-enter grid grid-cols-[224px_1fr_310px] grid-rows-[auto_1fr] gap-5 px-7 py-5">
+    <>
+      <main className="kiosk-shell animate-screen-enter grid grid-cols-[224px_1fr_310px] grid-rows-[auto_1fr] gap-5 px-7 py-5">
       {/* Header */}
       <header className="col-span-3 flex items-center justify-center">
         <SwfLogo brandName={settings.brandName} compact />
@@ -458,7 +511,7 @@ export function ReviewScreen({
               <div className="animate-backdrop-in absolute inset-0 z-30 bg-black/45 backdrop-blur-xs grid place-items-center">
                 <div className="inline-flex items-center gap-2.5 px-5 py-3 rounded-[10px] bg-black/80 text-white text-sm font-semibold">
                   <Loader2 size={18} className="animate-spin" />
-                  Menyiapkan cetakan...
+                  Menyiapkan Live Photo &amp; cetakan...
                 </div>
               </div>
             )}
@@ -626,7 +679,7 @@ export function ReviewScreen({
           <button
             type="button"
             disabled={finalizing}
-            onClick={handlePrintAndSoftcopy}
+            onClick={openPrintModal}
             className="swf-btn-primary w-full inline-flex items-center justify-center gap-2.5 h-[68px] text-xl border-0"
           >
             {finalizing ? (
@@ -645,5 +698,146 @@ export function ReviewScreen({
         </div>
       </aside>
     </main>
+
+    {/* Print Copies Confirmation + Self-Service Add-On QRIS Modal */}
+    {printModalOpen && (
+      <div
+        className="animate-backdrop-in fixed inset-0 z-50 grid place-items-center p-6"
+        style={{
+          background: 'rgba(12, 12, 14, 0.62)',
+          backdropFilter: 'blur(6px)'
+        }}
+        onClick={() => setPrintModalOpen(false)}
+      >
+        <div
+          className="animate-modal-pop swf-card w-full max-w-[440px] p-7 space-y-6"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-display text-2xl font-bold m-0 tracking-[-0.02em]">
+              Jumlah Cetak
+            </h2>
+            <button
+              type="button"
+              onClick={() => setPrintModalOpen(false)}
+              aria-label="Tutup"
+              className="w-9 h-9 rounded-[8px] grid place-items-center border cursor-pointer shrink-0"
+              style={{
+                background: 'transparent',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* Touch Stepper: - X + */}
+          <div className="flex items-center justify-center gap-6 py-1">
+            <button
+              type="button"
+              disabled={pendingCopies <= minAllowedCopies}
+              onClick={() =>
+                setPendingCopies((c) => Math.max(minAllowedCopies, c - 1))
+              }
+              aria-label="Kurangi jumlah cetak"
+              className="w-16 h-16 rounded-[12px] grid place-items-center border cursor-pointer disabled:opacity-30 transition-colors"
+              style={{
+                background: 'var(--swf-surface-subtle)',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            >
+              <Minus size={24} />
+            </button>
+
+            <div className="text-center min-w-[96px]">
+              <div className="font-display text-5xl font-bold leading-none">
+                {pendingCopies}
+              </div>
+              <div
+                className="text-xs font-medium mt-1.5"
+                style={{ color: 'var(--swf-muted)' }}
+              >
+                Lembar
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={pendingCopies >= maxAllowedCopies}
+              onClick={() =>
+                setPendingCopies((c) => Math.min(maxAllowedCopies, c + 1))
+              }
+              aria-label="Tambah jumlah cetak"
+              className="w-16 h-16 rounded-[12px] grid place-items-center border cursor-pointer disabled:opacity-30 transition-colors"
+              style={{
+                background: 'var(--swf-surface-subtle)',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            >
+              <Plus size={24} />
+            </button>
+          </div>
+
+          {/* Add-On QRIS appears automatically when Self-Service guest adds extra copies */}
+          {addOnAmount > 0 && (
+            <div
+              className="rounded-[12px] border p-4 flex flex-col items-center text-center space-y-3"
+              style={{
+                background: 'var(--swf-surface-subtle)',
+                borderColor: 'var(--swf-border)'
+              }}
+            >
+              <div className="w-full flex items-center justify-between text-xs">
+                <span style={{ color: 'var(--swf-muted)' }}>
+                  Tambahan {extraCopiesCount} lembar
+                </span>
+                <strong className="font-display text-lg font-bold">
+                  +Rp{addOnAmount.toLocaleString('id-ID')}
+                </strong>
+              </div>
+              <div className="bg-white p-2.5 rounded-[10px] shadow-sm">
+                <img
+                  src={qrisStaticImg}
+                  alt="QRIS Tambahan Cetak"
+                  draggable={false}
+                  className="w-[180px] h-auto block"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-[1fr_1.6fr] gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPrintModalOpen(false)}
+              className="h-14 rounded-[10px] text-sm font-semibold border cursor-pointer"
+              style={{
+                background: 'transparent',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmFinalPrint}
+              className="swf-btn-primary h-14 text-base border-0 inline-flex items-center justify-center gap-2"
+            >
+              <Printer size={18} />
+              <span>
+                {addOnAmount > 0
+                  ? `Sudah Bayar & Cetak (${pendingCopies})`
+                  : `Cetak (${pendingCopies} Lembar)`}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   )
 }

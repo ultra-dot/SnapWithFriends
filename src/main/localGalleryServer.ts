@@ -19,7 +19,7 @@ export interface GallerySessionPayload {
   venue: string
   expiresAt: string
   printStrip: GalleryMediaItemPayload
-  gif: null
+  gif: GalleryMediaItemPayload | null
   rawPhotos: GalleryMediaItemPayload[]
 }
 
@@ -226,9 +226,12 @@ export function buildGallerySessionPayload(
   options: {
     stripUrl: string
     rawPhotoUrls: string[]
+    liveVideoUrl?: string | null
+    liveVideoExt?: 'mp4' | 'webm'
   }
 ): GallerySessionPayload {
   const code = job.sessionId.toUpperCase()
+  const ext = options.liveVideoExt ?? 'mp4'
   return {
     code,
     eventName: job.eventName || 'Snap With Friends',
@@ -241,7 +244,14 @@ export function buildGallerySessionPayload(
       filename: `${code}-photo-strip.jpg`,
       label: job.stripLabel || 'Photo Strip · 2×6'
     },
-    gif: null,
+    gif: options.liveVideoUrl
+      ? {
+          id: `live-${code}`,
+          url: options.liveVideoUrl,
+          filename: `${code}-live-photo.${ext}`,
+          label: `Live Photo · ${ext.toUpperCase()}`
+        }
+      : null,
     rawPhotos: options.rawPhotoUrls.map((url, idx) => {
       const num = String(idx + 1).padStart(2, '0')
       return {
@@ -327,9 +337,17 @@ async function handleRequest(
         rawUrls.push(`${baseUrl}/files/${encodedCode}/pose-${num}.jpg`)
       }
     }
+    const liveExt: 'mp4' | 'webm' = job.liveVideoPath?.toLowerCase().endsWith('.webm')
+      ? 'webm'
+      : 'mp4'
+    const liveVideoUrl = job.liveVideoPath
+      ? `${baseUrl}/files/${encodedCode}/live-photo.${liveExt}`
+      : null
     const payload = buildGallerySessionPayload(job, {
       stripUrl,
-      rawPhotoUrls: rawUrls
+      rawPhotoUrls: rawUrls,
+      liveVideoUrl,
+      liveVideoExt: liveExt
     })
     sendHtml(res, 200, renderGalleryHtml(payload))
     return
@@ -374,15 +392,24 @@ async function handleRequest(
       }
     }
 
+    const liveExt: 'mp4' | 'webm' = job.liveVideoPath?.toLowerCase().endsWith('.webm')
+      ? 'webm'
+      : 'mp4'
+    const liveVideoUrl = job.liveVideoPath
+      ? `${baseUrl}/files/${encodedCode}/live-photo.${liveExt}`
+      : null
+
     const payload = buildGallerySessionPayload(job, {
       stripUrl,
-      rawPhotoUrls: rawUrls
+      rawPhotoUrls: rawUrls,
+      liveVideoUrl,
+      liveVideoExt: liveExt
     })
     sendJson(res, 200, payload)
     return
   }
 
-  // GET /files/:kode/:filename — serves strip.jpg or pose-01.jpg..pose-NN.jpg
+  // GET /files/:kode/:filename — serves strip.jpg, live-photo.mp4/.webm, or pose-01.jpg..pose-NN.jpg
   const fileMatch = pathname.match(/^\/files\/([^/]+)\/([^/]+)$/)
   if (fileMatch) {
     const kode = decodeURIComponent(fileMatch[1]).trim().toUpperCase()
@@ -394,8 +421,12 @@ async function handleRequest(
     }
 
     let targetFilePath: string | null = null
+    let contentType = 'image/jpeg'
     if (filename === 'strip.jpg') {
       targetFilePath = job.stripPath
+    } else if (filename === 'live-photo.mp4' || filename === 'live-photo.webm') {
+      targetFilePath = job.liveVideoPath ?? null
+      contentType = filename.endsWith('.webm') ? 'video/webm' : 'video/mp4'
     } else {
       const poseMatch = filename.match(/^pose-(\d+)\.jpg$/)
       if (poseMatch) {
@@ -415,7 +446,7 @@ async function handleRequest(
       const stat = await fsp.stat(targetFilePath)
       setCorsHeaders(res)
       res.writeHead(200, {
-        'Content-Type': 'image/jpeg',
+        'Content-Type': contentType,
         'Content-Length': stat.size,
         'Cache-Control': 'public, max-age=3600',
         'Content-Disposition': `inline; filename="${job.sessionId}-${filename}"`

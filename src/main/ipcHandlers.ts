@@ -280,6 +280,38 @@ export function registerIpcHandlers(
   )
 
   ipcMain.handle(
+    IPC_CHANNELS.SESSION_SAVE_LIVE_VIDEO,
+    async (
+      _event,
+      payload: {
+        sessionId: string
+        bytes: Uint8Array
+        ext?: 'mp4' | 'webm'
+        eventId?: string | null
+      }
+    ): Promise<{ filePath: string; mediaUrl: string }> => {
+      const dir = getSessionDir(payload.sessionId, payload.eventId)
+      await fs.mkdir(dir, { recursive: true })
+
+      const ext = payload.ext === 'webm' ? 'webm' : 'mp4'
+      const filename = `live-photo.${ext}`
+      const filePath = path.join(dir, filename)
+      await fs.writeFile(filePath, Buffer.from(payload.bytes))
+
+      const stamp = Date.now()
+      const mediaUrl = payload.eventId
+        ? toMediaUrl(
+            'events',
+            path.join(payload.eventId, 'sessions', payload.sessionId, filename),
+            stamp
+          )
+        : toMediaUrl('sessions', path.join(payload.sessionId, filename), stamp)
+
+      return { filePath, mediaUrl }
+    }
+  )
+
+  ipcMain.handle(
     IPC_CHANNELS.SESSION_COMPOSITE,
     async (_event, req: CompositeRequest) => {
       return compositeSession(req)
@@ -400,7 +432,8 @@ export function registerIpcHandlers(
         frameName: req.frameName,
         stripLabel,
         stripPath: req.webStripPath || req.filePath,
-        rawPhotoPaths: req.webRawPaths ?? []
+        rawPhotoPaths: req.webRawPaths ?? [],
+        liveVideoPath: req.liveVideoPath ?? null
       })
 
       await appendPrintLog({

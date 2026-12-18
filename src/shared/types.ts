@@ -95,6 +95,7 @@ export interface UploadJobRecord {
   stripLabel: string
   stripPath: string
   rawPhotoPaths: string[]
+  liveVideoPath?: string | null
   status: UploadJobStatus
   attempts: number
   lastError: string | null
@@ -121,9 +122,12 @@ export interface BoothSettings {
   mode: OperationalMode
   operatorPin: string
   countdownSeconds: 0 | 3 | 5
+  autoAdvanceShots: boolean
   interShotDelaySeconds: 2 | 3
   maxRetakes: number
   defaultPrintCopies: number
+  maxEventCopies: number
+  maxAddOnCopies: number
   baseSessionPrice: number
   extraCopyPrice: number
   cameraAdapter: 'webcam' | 'hotfolder'
@@ -177,9 +181,12 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
   mode: 'self-service',
   operatorPin: '1234',
   countdownSeconds: 3,
+  autoAdvanceShots: true,
   interShotDelaySeconds: 2,
   maxRetakes: 1,
   defaultPrintCopies: 1,
+  maxEventCopies: 4,
+  maxAddOnCopies: 10,
   baseSessionPrice: 25000,
   extraCopyPrice: 10000,
   cameraAdapter: 'webcam',
@@ -290,6 +297,7 @@ export interface PrintJobRequest {
   filePath: string
   webStripPath?: string
   webRawPaths?: string[]
+  liveVideoPath?: string | null
   copies: number
   frameName: string
   frameFormat?: 'strip-2x6' | 'grid-4r'
@@ -378,6 +386,7 @@ export interface LocalGallerySession {
   stripPath: string | null
   stripUrl: string | null
   printPath: string | null
+  liveVideoUrl?: string | null
   rawPhotoUrls: string[]
   sessionDir: string
   totalBytes: number

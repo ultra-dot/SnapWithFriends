@@ -47,6 +47,7 @@ export function initUploadQueueDb(): SqliteDatabase {
       strip_label TEXT NOT NULL,
       strip_path TEXT NOT NULL,
       raw_photo_paths_json TEXT NOT NULL DEFAULT '[]',
+      live_video_path TEXT,
       status TEXT NOT NULL DEFAULT 'pending',
       attempts INTEGER NOT NULL DEFAULT 0,
       last_error TEXT,
@@ -59,6 +60,13 @@ export function initUploadQueueDb(): SqliteDatabase {
     CREATE INDEX IF NOT EXISTS idx_upload_jobs_status
       ON upload_jobs(status, created_at);
   `)
+
+  // Safe schema migration for existing SQLite databases created prior to Live Photo support
+  try {
+    db.exec(`ALTER TABLE upload_jobs ADD COLUMN live_video_path TEXT;`)
+  } catch {
+    // Column already exists
+  }
 
   // Reset any job stuck in 'uploading' if the app crashed mid-upload previously
   db.prepare(
@@ -89,6 +97,7 @@ function rowToJob(row: Record<string, unknown>): UploadJobRecord {
     stripLabel: String(row.strip_label ?? 'Photo Strip'),
     stripPath: String(row.strip_path ?? ''),
     rawPhotoPaths: rawPaths,
+    liveVideoPath: row.live_video_path ? String(row.live_video_path) : null,
     status: String(row.status) as UploadJobStatus,
     attempts: Number(row.attempts ?? 0),
     lastError: row.last_error ? String(row.last_error) : null,
@@ -109,6 +118,7 @@ export function enqueueUploadJob(input: {
   stripLabel: string
   stripPath: string
   rawPhotoPaths: string[]
+  liveVideoPath?: string | null
 }): UploadJobRecord {
   const db = initUploadQueueDb()
   const now = new Date().toISOString()
@@ -117,9 +127,9 @@ export function enqueueUploadJob(input: {
   db.prepare(
     `INSERT OR REPLACE INTO upload_jobs (
       session_id, qr_url, event_id, event_name, event_date, venue,
-      frame_name, strip_label, strip_path, raw_photo_paths_json,
+      frame_name, strip_label, strip_path, raw_photo_paths_json, live_video_path,
       status, attempts, last_error, created_at, uploaded_at, updated_at, cleaned_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, NULL)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, NULL)`
   ).run(
     code,
     input.qrUrl,
@@ -131,6 +141,7 @@ export function enqueueUploadJob(input: {
     input.stripLabel,
     input.stripPath,
     JSON.stringify(input.rawPhotoPaths),
+    input.liveVideoPath ?? null,
     now,
     now
   )

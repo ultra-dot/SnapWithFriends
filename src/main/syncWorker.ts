@@ -32,6 +32,7 @@ let lastReconcileAtMs = 0
 interface FileToUpload {
   id: string
   filename: string
+  contentType: string
   filePath: string
   buffer: Buffer
 }
@@ -52,13 +53,35 @@ function normalizeBaseUrl(rawUrl: string): string {
 async function readJobFiles(
   job: UploadJobRecord,
   includeRawPhotos: boolean
-): Promise<{ strip: FileToUpload; raws: FileToUpload[] }> {
+): Promise<{
+  strip: FileToUpload
+  raws: FileToUpload[]
+  liveVideo: FileToUpload | null
+}> {
   const stripBuffer = await fsp.readFile(job.stripPath)
   const strip: FileToUpload = {
     id: 'strip',
     filename: 'strip.jpg',
+    contentType: 'image/jpeg',
     filePath: job.stripPath,
     buffer: stripBuffer
+  }
+
+  let liveVideo: FileToUpload | null = null
+  if (job.liveVideoPath) {
+    try {
+      const buf = await fsp.readFile(job.liveVideoPath)
+      const isWebm = job.liveVideoPath.toLowerCase().endsWith('.webm')
+      liveVideo = {
+        id: 'live-video',
+        filename: isWebm ? 'live-photo.webm' : 'live-photo.mp4',
+        contentType: isWebm ? 'video/webm' : 'video/mp4',
+        filePath: job.liveVideoPath,
+        buffer: buf
+      }
+    } catch {
+      liveVideo = null
+    }
   }
 
   const raws: FileToUpload[] = []
@@ -71,6 +94,7 @@ async function readJobFiles(
         raws.push({
           id: `raw-${i + 1}`,
           filename: `pose-${num}.jpg`,
+          contentType: 'image/jpeg',
           filePath: p,
           buffer: buf
         })
@@ -80,7 +104,7 @@ async function readJobFiles(
     }
   }
 
-  return { strip, raws }
+  return { strip, raws, liveVideo }
 }
 
 async function uploadViaPresignedApi(
@@ -89,8 +113,11 @@ async function uploadViaPresignedApi(
 ): Promise<void> {
   const baseUrl = normalizeBaseUrl(config.apiBaseUrl)
   const authHeaders = buildAuthHeaders(config.apiKey)
-  const { strip, raws } = await readJobFiles(job, config.includeRawPhotos)
-  const allFiles = [strip, ...raws]
+  const { strip, raws, liveVideo } = await readJobFiles(
+    job,
+    config.includeRawPhotos
+  )
+  const allFiles = liveVideo ? [strip, liveVideo, ...raws] : [strip, ...raws]
 
   // Step 1: Request presigned PUT URLs from Cloud API
   const initRes = await fetch(`${baseUrl}/api/sessions/init`, {
@@ -108,7 +135,7 @@ async function uploadViaPresignedApi(
       files: allFiles.map((f) => ({
         id: f.id,
         filename: f.filename,
-        contentType: 'image/jpeg',
+        contentType: f.contentType,
         sizeBytes: f.buffer.byteLength
       }))
     }),
@@ -145,8 +172,9 @@ async function uploadViaPresignedApi(
     })
   }
 
-  // Step 2: PUT binary JPEGs directly to object storage (R2 / S3)
+  // Step 2: PUT binary files directly to object storage (R2 / S3)
   let stripPublicUrl = ''
+  let liveVideoPublicUrl: string | null = null
   const rawPublicUrls: string[] = []
 
   for (const file of allFiles) {
@@ -161,7 +189,7 @@ async function uploadViaPresignedApi(
     const putRes = await fetch(target.uploadUrl, {
       method: 'PUT',
       headers: {
-        'Content-Type': 'image/jpeg'
+        'Content-Type': file.contentType
       },
       body: new Uint8Array(file.buffer),
       signal: AbortSignal.timeout(30_000)
@@ -173,6 +201,8 @@ async function uploadViaPresignedApi(
 
     if (file.id === 'strip') {
       stripPublicUrl = target.publicUrl
+    } else if (file.id === 'live-video') {
+      liveVideoPublicUrl = target.publicUrl
     } else {
       rawPublicUrls.push(target.publicUrl)
     }
@@ -181,7 +211,9 @@ async function uploadViaPresignedApi(
   // Step 3: Notify backend with complete GALLERY-INTEGRATION.md payload
   const galleryPayload = buildGallerySessionPayload(job, {
     stripUrl: stripPublicUrl,
-    rawPhotoUrls: rawPublicUrls
+    rawPhotoUrls: rawPublicUrls,
+    liveVideoUrl: liveVideoPublicUrl,
+    liveVideoExt: liveVideo?.filename.endsWith('.webm') ? 'webm' : 'mp4'
   })
 
   const completeRes = await fetch(`${baseUrl}/api/sessions/complete`, {
@@ -206,7 +238,10 @@ async function uploadViaRestSessions(
 ): Promise<void> {
   const baseUrl = normalizeBaseUrl(config.apiBaseUrl)
   const authHeaders = buildAuthHeaders(config.apiKey)
-  const { strip, raws } = await readJobFiles(job, config.includeRawPhotos)
+  const { strip, raws, liveVideo } = await readJobFiles(
+    job,
+    config.includeRawPhotos
+  )
 
   const form = new FormData()
   form.append(
@@ -225,6 +260,15 @@ async function uploadViaRestSessions(
     new Blob([new Uint8Array(strip.buffer)], { type: 'image/jpeg' }),
     `${job.sessionId}-photo-strip.jpg`
   )
+  if (liveVideo) {
+    form.append(
+      'liveVideo',
+      new Blob([new Uint8Array(liveVideo.buffer)], {
+        type: liveVideo.contentType
+      }),
+      `${job.sessionId}-${liveVideo.filename}`
+    )
+  }
   for (let i = 0; i < raws.length; i++) {
     const num = String(i + 1).padStart(2, '0')
     form.append(
