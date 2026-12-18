@@ -236,7 +236,7 @@ export function LocalGallerySection({
   }
 
   function handleCopyQr(session: LocalGallerySession) {
-    navigator.clipboard?.writeText(session.qrUrl).catch(() => {})
+    void window.swfApi.copyText(session.qrUrl)
     setCopiedId(session.sessionId)
     onNotify(`Link ${session.sessionId} disalin`)
     window.setTimeout(() => {

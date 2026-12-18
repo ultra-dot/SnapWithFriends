@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { customAlphabet } from 'nanoid'
 import QRCode from 'qrcode'
 import { IPC_CHANNELS } from '../shared/ipc'
@@ -825,6 +825,11 @@ export function registerIpcHandlers(
       return true
     }
   )
+
+  ipcMain.handle(IPC_CHANNELS.APP_COPY_TEXT, async (_event, text: string) => {
+    clipboard.writeText(String(text ?? ''))
+    return true
+  })
 
   ipcMain.handle(IPC_CHANNELS.APP_TOGGLE_FULLSCREEN, async () => {
     const win = getMainWindow()

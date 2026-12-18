@@ -199,7 +199,7 @@ export function CloudSyncSection({
     const port =
       Number.parseInt(localServerPort.replace(/\D/g, ''), 10) || 4000
     const snippet = `GALLERY_API_BASE_URL=http://localhost:${port}`
-    navigator.clipboard?.writeText(snippet).catch(() => {})
+    void window.swfApi.copyText(snippet)
     setCopiedEnv(true)
     onNotify('Snippet .env.local disalin')
     window.setTimeout(() => setCopiedEnv(false), 1800)
@@ -762,7 +762,7 @@ export function CloudSyncSection({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(job.qrUrl).catch(() => {})
+                            void window.swfApi.copyText(job.qrUrl)
                             onNotify(`Link ${job.sessionId} disalin`)
                           }}
                           className="h-7 px-2 rounded-[6px] text-[11px] font-medium border cursor-pointer"

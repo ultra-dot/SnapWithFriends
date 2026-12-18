@@ -801,9 +801,7 @@ export function VoucherManagerSection({
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard
-                  ?.writeText(lastBatchCodes.join('\n'))
-                  .catch(() => {})
+                void window.swfApi.copyText(lastBatchCodes.join('\n'))
                 onNotify('Semua kode disalin')
               }}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[7px] text-xs font-semibold border cursor-pointer shrink-0"
@@ -927,7 +925,7 @@ export function VoucherManagerSection({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(v.code).catch(() => {})
+                            void window.swfApi.copyText(v.code)
                             onNotify(`Kode ${v.code} disalin`)
                           }}
                           aria-label={`Salin ${v.code}`}

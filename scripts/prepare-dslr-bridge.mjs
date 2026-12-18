@@ -16,7 +16,9 @@ const SOURCE_CANDIDATES = [
 ].filter(Boolean)
 
 // Safe-to-prune bloat that is never used by SWF DSLR USB live view / capture
-const EXCLUDED_DIRS = new Set(['Tools', 'Plugins'])
+// Note: keep Tools/exiv2.exe (+ libexpat.dll, vcomp110.dll) so digiCamControl
+// can read EXIF metadata & cache captured DSLR photos without Exiv2Helper errors.
+const EXCLUDED_DIRS = new Set(['Plugins'])
 const EXCLUDED_FILES = new Set([
   'ffmpeg.exe',
   'ngrok.exe',
@@ -28,6 +30,7 @@ const EXCLUDED_FILES = new Set([
   'CameraControl.PluginManager.vshost.exe.config',
   'PhotoBooth.exe.config'
 ])
+const EXCLUDED_REL_FILES = new Set(['Tools/align_image_stack.exe'])
 
 async function exists(p) {
   try {
@@ -63,6 +66,7 @@ async function copyFiltered(src, dst, relRoot = '') {
 
     if (name.toLowerCase().endsWith('.pdb')) continue
     if (relRoot === '' && EXCLUDED_FILES.has(name)) continue
+    if (EXCLUDED_REL_FILES.has(relPath)) continue
     if (relRoot === 'Languages' && name.toLowerCase() !== 'en_us.xml') {
       continue
     }

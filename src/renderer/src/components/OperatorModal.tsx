@@ -1076,9 +1076,7 @@ export function OperatorModal({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard
-                              ?.writeText(selectedEvent.folderPath)
-                              .catch(() => {})
+                            void window.swfApi.copyText(selectedEvent.folderPath)
                             notify('Path event disalin')
                           }}
                           className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[7px] text-xs font-medium border cursor-pointer"
@@ -1630,10 +1628,8 @@ export function OperatorModal({
                             disabled={!dslrDiag}
                             onClick={() => {
                               if (!dslrDiag) return
-                              navigator.clipboard
-                                ?.writeText(dslrDiag.reportText)
-                                .catch(() => {})
-                              notify('Log diagnostik disalin — siap paste ke WA')
+                              void window.swfApi.copyText(dslrDiag.reportText)
+                              notify('Log disalin')
                             }}
                             className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] text-[11px] font-semibold border-0 cursor-pointer disabled:opacity-40"
                             style={{
@@ -2023,9 +2019,7 @@ export function OperatorModal({
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard
-                            ?.writeText(item.path)
-                            .catch(() => {})
+                          void window.swfApi.copyText(item.path)
                           notify('Path disalin')
                         }}
                         aria-label={`Salin path ${item.label}`}

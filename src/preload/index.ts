@@ -195,6 +195,7 @@ export interface SwfApi {
   }>
 
   getPaths: () => Promise<SystemPathsInfo>
+  copyText: (text: string) => Promise<boolean>
   openFolder: (
     key: 'sessions' | 'mock-prints' | 'frames' | 'events'
   ) => Promise<boolean>
@@ -321,6 +322,7 @@ const swfApi: SwfApi = {
   pickBrandingQris: () => ipcRenderer.invoke(IPC_CHANNELS.BRANDING_PICK_QRIS),
 
   getPaths: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_PATHS),
+  copyText: (text) => ipcRenderer.invoke(IPC_CHANNELS.APP_COPY_TEXT, text),
   openFolder: (key) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_FOLDER, key),
   toggleFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.APP_TOGGLE_FULLSCREEN),
   exitToDesktop: () => ipcRenderer.invoke(IPC_CHANNELS.APP_EXIT_TO_DESKTOP)

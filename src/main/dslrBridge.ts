@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -163,24 +164,169 @@ async function ensureSidecarSettingsXml(port: number): Promise<void> {
   }
 }
 
+function decodeChunkedBody(buf: Buffer): Buffer {
+  const chunks: Buffer[] = []
+  let offset = 0
+  while (offset < buf.length) {
+    const crlf = buf.indexOf('\r\n', offset)
+    if (crlf === -1) break
+    const sizeHex = buf.subarray(offset, crlf).toString('ascii').split(';')[0].trim()
+    const size = Number.parseInt(sizeHex, 16)
+    if (!Number.isFinite(size) || size <= 0) break
+    const start = crlf + 2
+    const end = Math.min(start + size, buf.length)
+    chunks.push(buf.subarray(start, end))
+    offset = end + 2
+  }
+  return Buffer.concat(chunks)
+}
+
+/**
+ * Raw HTTP/1.1 GET over node:net.
+ *
+ * digiCamControl's WebServerModule.cs adds a duplicate `Content-Length` header
+ * on every `/?slc=...` response (`context.Response.AddHeader("Content-Length", ...)`
+ * alongside Griffin.Networking's own `Content-Length`), which Node.js `fetch()`
+ * (undici) and `node:http` (llhttp) both reject with `HPE_UNEXPECTED_CONTENT_LENGTH`.
+ * Reading directly over a local TCP socket cleanly tolerates duplicate headers.
+ */
+async function rawHttpGet(
+  rawUrl: string,
+  timeoutMs = 2000
+): Promise<{ ok: boolean; status: number; body: Buffer; error?: string }> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      body: Buffer.alloc(0),
+      error: err instanceof Error ? err.message : 'Invalid URL'
+    }
+  }
+
+  const host = parsed.hostname || '127.0.0.1'
+  const port = parsed.port ? Number.parseInt(parsed.port, 10) : 80
+  const reqPath = `${parsed.pathname || '/'}${parsed.search || ''}`
+
+  return new Promise((resolve) => {
+    let settled = false
+    const chunks: Buffer[] = []
+    let totalBytes = 0
+    let headerEndIdx = -1
+    let expectedBodyLen: number | null = null
+    let isChunked = false
+
+    const socket = net.createConnection({ host, port })
+
+    const finish = (res: {
+      ok: boolean
+      status: number
+      body: Buffer
+      error?: string
+    }) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(res)
+    }
+
+    const finalizeResponse = () => {
+      const full = Buffer.concat(chunks, totalBytes)
+      if (full.length === 0) {
+        finish({ ok: false, status: 0, body: Buffer.alloc(0), error: 'Empty response' })
+        return
+      }
+      const sep = full.indexOf('\r\n\r\n')
+      const headerBuf = sep >= 0 ? full.subarray(0, sep) : full
+      let bodyBuf: Buffer = sep >= 0 ? Buffer.from(full.subarray(sep + 4)) : Buffer.alloc(0)
+
+      const headerText = headerBuf.toString('latin1')
+      const statusMatch = headerText.match(/^HTTP\/\d\.\d\s+(\d{3})/i)
+      const status = statusMatch ? Number.parseInt(statusMatch[1], 10) : 0
+
+      if (isChunked) {
+        bodyBuf = decodeChunkedBody(bodyBuf)
+      } else if (expectedBodyLen !== null && bodyBuf.length > expectedBodyLen) {
+        bodyBuf = Buffer.from(bodyBuf.subarray(0, expectedBodyLen))
+      }
+
+      finish({
+        ok: status >= 200 && status < 300,
+        status,
+        body: bodyBuf
+      })
+    }
+
+    const timer = setTimeout(() => {
+      finish({ ok: false, status: 0, body: Buffer.alloc(0), error: 'Timeout' })
+    }, timeoutMs)
+
+    socket.on('connect', () => {
+      const req =
+        `GET ${reqPath} HTTP/1.1\r\n` +
+        `Host: ${host}:${port}\r\n` +
+        `Accept: */*\r\n` +
+        `Connection: close\r\n\r\n`
+      socket.write(req)
+    })
+
+    socket.on('data', (chunk: Buffer) => {
+      chunks.push(chunk)
+      totalBytes += chunk.length
+
+      if (headerEndIdx === -1) {
+        const joined = Buffer.concat(chunks, totalBytes)
+        const sep = joined.indexOf('\r\n\r\n')
+        if (sep !== -1) {
+          headerEndIdx = sep
+          const hdrs = joined.subarray(0, sep).toString('latin1')
+          const clMatch = hdrs.match(/^content-length:\s*(\d+)/im)
+          if (clMatch) {
+            expectedBodyLen = Number.parseInt(clMatch[1], 10)
+          }
+          if (/^transfer-encoding:\s*chunked/im.test(hdrs)) {
+            isChunked = true
+          }
+        }
+      }
+
+      if (
+        headerEndIdx !== -1 &&
+        expectedBodyLen !== null &&
+        totalBytes >= headerEndIdx + 4 + expectedBodyLen
+      ) {
+        finalizeResponse()
+      }
+    })
+
+    socket.on('end', () => {
+      finalizeResponse()
+    })
+
+    socket.on('error', (err) => {
+      finish({
+        ok: false,
+        status: 0,
+        body: Buffer.alloc(0),
+        error: err.message
+      })
+    })
+  })
+}
+
 async function fetchTextWithTimeout(
   url: string,
   timeoutMs = 2000
-): Promise<{ ok: boolean; status: number; text: string }> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const res = await fetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal
-    })
-    const text = await res.text()
-    return { ok: res.ok, status: res.status, text }
-  } catch {
-    return { ok: false, status: 0, text: '' }
-  } finally {
-    clearTimeout(timer)
+): Promise<{ ok: boolean; status: number; text: string; error?: string }> {
+  const res = await rawHttpGet(url, timeoutMs)
+  return {
+    ok: res.ok,
+    status: res.status,
+    text: res.body.toString('utf-8'),
+    error: res.error
   }
 }
 
@@ -188,23 +334,9 @@ async function fetchBytesWithTimeout(
   url: string,
   timeoutMs = 2500
 ): Promise<Buffer | null> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const res = await fetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal
-    })
-    if (!res.ok) return null
-    const arr = await res.arrayBuffer()
-    if (arr.byteLength < 64) return null
-    return Buffer.from(arr)
-  } catch {
-    return null
-  } finally {
-    clearTimeout(timer)
-  }
+  const res = await rawHttpGet(url, timeoutMs)
+  if (!res.ok || res.body.length < 64) return null
+  return res.body
 }
 
 function isValidJpeg(buf: Buffer | null): buf is Buffer {
@@ -293,11 +425,11 @@ export async function getDslrBridgeStatus(
   const cameras = parseSlcList(listRes.text)
 
   let activeCamera: string | null = cameras[0] ?? null
-  const nameRes = await fetchTextWithTimeout(
-    `${baseUrl}/?slc=get&param1=camera.name&param2=`,
+  const devNameRes = await fetchTextWithTimeout(
+    `${baseUrl}/?slc=get&param1=property.devicename&param2=`,
     1200
   )
-  const readableName = cleanSlcValue(nameRes.text)
+  const readableName = cleanSlcValue(devNameRes.text)
   if (readableName) {
     activeCamera = readableName
   } else {
@@ -329,7 +461,7 @@ export async function getDslrBridgeStatus(
       cameras.push(activeCamera)
     } else {
       const isoRes = await fetchTextWithTimeout(
-        `${baseUrl}/?slc=get&param1=camera.isonumber&param2=`,
+        `${baseUrl}/?slc=get&param1=iso&param2=`,
         1000
       )
       const isoVal = cleanSlcValue(isoRes.text)
@@ -479,6 +611,10 @@ export async function startDslrLiveView(
     `${baseUrl}/?CMD=LiveView_Start`,
     1200
   ).catch(() => {})
+  await fetchTextWithTimeout(
+    `${baseUrl}/?CMD=All_Minimize`,
+    1000
+  ).catch(() => {})
 
   return { ok: true, message: 'Live View DSLR aktif' }
 }
@@ -495,10 +631,16 @@ export async function fetchDslrLiveViewFrame(
   rawBaseUrl?: string
 ): Promise<Uint8Array | null> {
   const baseUrl = normalizeBaseUrl(rawBaseUrl)
-  const buf = await fetchBytesWithTimeout(
+  let buf = await fetchBytesWithTimeout(
     `${baseUrl}/liveview.jpg?t=${Date.now()}`,
     1100
   )
+  if (!isValidJpeg(buf)) {
+    buf = await fetchBytesWithTimeout(
+      `${baseUrl}/liveviewwebcam.jpg?t=${Date.now()}`,
+      1300
+    )
+  }
   if (!isValidJpeg(buf)) return null
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
 }
@@ -522,6 +664,17 @@ async function getLastCapturedName(baseUrl: string): Promise<string> {
 }
 
 async function getSessionFolder(baseUrl: string): Promise<string> {
+  const jsonRes = await fetchTextWithTimeout(`${baseUrl}/session.json`, 1500)
+  if (jsonRes.ok && jsonRes.text.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(jsonRes.text) as { Folder?: string }
+      if (parsed.Folder && typeof parsed.Folder === 'string') {
+        return parsed.Folder.trim()
+      }
+    } catch {
+      // fall through
+    }
+  }
   const res = await fetchTextWithTimeout(
     `${baseUrl}/?slc=get&param1=session.folder&param2=`,
     1500
@@ -777,10 +930,16 @@ async function runReadOnlyPowerShell(
   }
 }
 
-function summarizeBody(res: { ok: boolean; status: number; text: string }): string {
+function summarizeBody(res: {
+  ok: boolean
+  status: number
+  text: string
+  error?: string
+}): string {
   const clean = res.text.replace(/\s+/g, ' ').trim()
   const preview = clean.length > 180 ? `${clean.slice(0, 180)}...` : clean
-  return `HTTP ${res.status} (${res.ok ? 'OK' : 'FAIL'}) -> ${preview || '<kosong>'}`
+  const errNote = res.error ? ` [${res.error}]` : ''
+  return `HTTP ${res.status} (${res.ok ? 'OK' : 'FAIL'})${errNote} -> ${preview || '<kosong>'}`
 }
 
 /**
@@ -821,12 +980,15 @@ export async function getDslrDiagnostics(
   ] = await Promise.all([
     fetchTextWithTimeout(`${baseUrl}/`, 1500),
     fetchTextWithTimeout(`${baseUrl}/?slc=list&param1=cameras&param2=`, 1500),
-    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera.name&param2=`, 1500),
+    fetchTextWithTimeout(
+      `${baseUrl}/?slc=get&param1=property.devicename&param2=`,
+      1500
+    ),
     fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera&param2=`, 1500),
-    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera.isonumber&param2=`, 1200),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=iso&param2=`, 1200),
     fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera.battery&param2=`, 1200),
     fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=lastcaptured&param2=`, 1200),
-    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=session.folder&param2=`, 1200),
+    fetchTextWithTimeout(`${baseUrl}/session.json`, 1200),
     fetchBytesWithTimeout(`${baseUrl}/liveview.jpg?t=${Date.now()}`, 1200)
   ])
 
@@ -900,7 +1062,7 @@ export async function getDslrDiagnostics(
     hints.push('Log engine mencatat DEVICE BUSY / gagal koneksi — tutup app kamera lain lalu cabut-colok USB.')
   }
   if (hints.length === 0) {
-    hints.push('Engine aktif; kirim seluruh log di bawah ke developer untuk analisa lanjut.')
+    hints.push('Engine aktif.')
   }
 
   const summary = hints.join(' ')
@@ -917,12 +1079,12 @@ export async function getDslrDiagnostics(
     '--- [1] HTTP API PROBE ---',
     `GET /                      : HTTP ${rootRes.status} (${rootRes.ok ? 'OK' : 'FAIL'}, ${rootRes.text.length} bytes)`,
     `GET list cameras           : ${summarizeBody(listCamRes)}`,
-    `GET camera.name            : ${summarizeBody(camNameRes)}`,
+    `GET property.devicename    : ${summarizeBody(camNameRes)}`,
     `GET camera                 : ${summarizeBody(camRes)}`,
-    `GET camera.isonumber       : ${summarizeBody(isoRes)}`,
+    `GET iso                    : ${summarizeBody(isoRes)}`,
     `GET camera.battery         : ${summarizeBody(batteryRes)}`,
     `GET lastcaptured           : ${summarizeBody(lastCapRes)}`,
-    `GET session.folder         : ${summarizeBody(folderRes)}`,
+    `GET /session.json          : ${summarizeBody(folderRes)}`,
     `GET /liveview.jpg          : ${lvBytes ? `${lvBytes.length} bytes (valid JPEG: ${isValidJpeg(lvBytes)})` : 'null / gagal'}`,
     '',
     '--- [2] WINDOWS USB / IMAGING DEVICES ---',
