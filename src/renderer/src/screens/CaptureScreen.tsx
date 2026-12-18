@@ -99,9 +99,12 @@ export function CaptureScreen({
   const isSingleRetake = retakeShotIndex !== null && retakeShotIndex !== undefined
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const dslrCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const adapterRef = useRef<WebcamAdapter | null>(null)
   const liveRecorderRef = useRef<LiveClipRecorder | null>(null)
   const cancelledRef = useRef(false)
+  const dslrCapturingRef = useRef(false)
+  const mirrorRef = useRef(settings.mirrorLiveView)
   const capturesRef = useRef<SavedCapture[]>(
     isSingleRetake && existingCaptures ? [...existingCaptures] : []
   )
@@ -117,6 +120,10 @@ export function CaptureScreen({
   const autoAdvance = settings.autoAdvanceShots ?? true
   const [cameraReady, setCameraReady] = useState(false)
   const [usingFallback, setUsingFallback] = useState(false)
+  const [dslrStatusMsg, setDslrStatusMsg] = useState<string | null>(null)
+  const [dslrHasFrame, setDslrHasFrame] = useState(false)
+  const [dslrRetrySeed, setDslrRetrySeed] = useState(0)
+  const [captureError, setCaptureError] = useState<string | null>(null)
 
   const [phase, setPhase] = useState<CapturePhase>('ready')
   const [currentShotIndex, setCurrentShotIndex] = useState(
@@ -128,6 +135,7 @@ export function CaptureScreen({
     () => (isSingleRetake && existingCaptures ? [...existingCaptures] : [])
   )
 
+  const isDslrBridgeMode = settings.cameraAdapter === 'dslr-bridge'
   const isHotFolderMode =
     settings.cameraAdapter === 'hotfolder' &&
     Boolean(settings.hotFolderPath.trim())
@@ -138,10 +146,114 @@ export function CaptureScreen({
 
   useEffect(() => {
     cancelledRef.current = false
-    const adapter = new WebcamAdapter()
-    adapterRef.current = adapter
     const liveRecorder = new LiveClipRecorder()
     liveRecorderRef.current = liveRecorder
+
+    if (isDslrBridgeMode) {
+      let stopped = false
+      setUsingFallback(false)
+      setDslrHasFrame(false)
+      setDslrStatusMsg('Menghubungkan kamera DSLR...')
+      setCameraReady(false)
+
+      const runDslrLiveLoop = async () => {
+        const started = await window.swfApi.startDslrLiveView()
+        if (stopped || cancelledRef.current) return
+
+        if (!started.ok) {
+          setUsingFallback(true)
+          setDslrStatusMsg(started.message)
+          setCameraReady(false)
+          return
+        }
+
+        // Camera bridge is reachable — allow shutter immediately even if LV warms up
+        setCameraReady(true)
+        setDslrStatusMsg(null)
+
+        let lastRingPushAt = 0
+        let consecutiveMisses = 0
+
+        while (!stopped && !cancelledRef.current) {
+          if (dslrCapturingRef.current) {
+            await new Promise((r) => window.setTimeout(r, 120))
+            continue
+          }
+
+          const frameBytes = await window.swfApi.fetchDslrLiveViewFrame()
+          if (stopped || cancelledRef.current) break
+
+          if (frameBytes && frameBytes.byteLength > 200) {
+            consecutiveMisses = 0
+            try {
+              const copy = new Uint8Array(frameBytes.byteLength)
+              copy.set(frameBytes)
+              const blob = new Blob([copy], { type: 'image/jpeg' })
+              const bitmap = await createImageBitmap(blob)
+              if (stopped || cancelledRef.current) {
+                bitmap.close()
+                break
+              }
+
+              const canvas = dslrCanvasRef.current
+              if (canvas) {
+                if (
+                  canvas.width !== bitmap.width ||
+                  canvas.height !== bitmap.height
+                ) {
+                  canvas.width = bitmap.width
+                  canvas.height = bitmap.height
+                }
+                const ctx = canvas.getContext('2d')
+                ctx?.drawImage(bitmap, 0, 0)
+              }
+
+              const now = performance.now()
+              if (now - lastRingPushAt >= 105) {
+                lastRingPushAt = now
+                liveRecorder.pushFrame(
+                  bitmap,
+                  bitmap.width,
+                  bitmap.height,
+                  mirrorRef.current
+                )
+              }
+
+              bitmap.close()
+              setDslrHasFrame(true)
+              setUsingFallback(false)
+            } catch {
+              // Ignore transient partial JPEG frames from USB live view
+            }
+            await new Promise((r) => window.setTimeout(r, 45))
+          } else {
+            consecutiveMisses += 1
+            if (consecutiveMisses === 12) {
+              setDslrStatusMsg(
+                'Menunggu Live View kamera (tombol foto tetap bisa ditekan)'
+              )
+            }
+            await new Promise((r) => window.setTimeout(r, 180))
+          }
+        }
+      }
+
+      runDslrLiveLoop().catch(() => {
+        if (stopped || cancelledRef.current) return
+        setUsingFallback(true)
+        setDslrStatusMsg('Gagal menghubungkan ke digiCamControl')
+      })
+
+      return () => {
+        stopped = true
+        cancelledRef.current = true
+        liveRecorder.stop()
+        window.swfApi.stopDslrLiveView().catch(() => {})
+      }
+    }
+
+    const adapter = new WebcamAdapter()
+    adapterRef.current = adapter
 
     const videoEl = videoRef.current
     if (videoEl) {
@@ -169,9 +281,10 @@ export function CaptureScreen({
       adapter.stopLiveView()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.selectedCameraDeviceId])
+  }, [settings.selectedCameraDeviceId, isDslrBridgeMode, dslrRetrySeed])
 
   useEffect(() => {
+    mirrorRef.current = mirror
     liveRecorderRef.current?.setMirror(mirror)
   }, [mirror])
 
@@ -182,7 +295,10 @@ export function CaptureScreen({
 
   const takeSingleShot = useCallback(
     async (shotIdx: number, replaceMode: boolean): Promise<boolean> => {
-      if (!adapterRef.current || cancelledRef.current) return false
+      if (cancelledRef.current) return false
+      if (!isDslrBridgeMode && !adapterRef.current) return false
+
+      setCaptureError(null)
       setCurrentShotIndex(shotIdx)
       setPhase('capturing')
 
@@ -194,18 +310,45 @@ export function CaptureScreen({
       // Freeze the last ~1.5 seconds of live camera frames right at shutter time
       const frozenClip = liveRecorderRef.current?.snapshotClip() ?? []
 
-      const bytes = await adapterRef.current.captureJpegBytes(
-        videoRef.current,
-        mirror
-      )
-      if (cancelledRef.current) return false
+      let saved: SavedCapture
+      if (isDslrBridgeMode) {
+        dslrCapturingRef.current = true
+        try {
+          saved = await window.swfApi.captureDslrPhoto({
+            sessionId,
+            shotIndex: shotIdx,
+            eventId: eventId ?? null,
+            mirror
+          })
+        } catch (err) {
+          dslrCapturingRef.current = false
+          if (!cancelledRef.current) {
+            setCaptureError(
+              err instanceof Error
+                ? err.message
+                : 'Gagal menjepret kamera DSLR'
+            )
+            setPhase('ready')
+          }
+          return false
+        } finally {
+          dslrCapturingRef.current = false
+        }
+      } else {
+        const bytes = await adapterRef.current!.captureJpegBytes(
+          videoRef.current,
+          mirror
+        )
+        if (cancelledRef.current) return false
 
-      const saved = await window.swfApi.saveCapture({
-        sessionId,
-        shotIndex: shotIdx,
-        bytes,
-        eventId: eventId ?? null
-      })
+        saved = await window.swfApi.saveCapture({
+          sessionId,
+          shotIndex: shotIdx,
+          bytes,
+          eventId: eventId ?? null
+        })
+      }
+
       if (cancelledRef.current) return false
 
       if (replaceMode) {
@@ -225,7 +368,7 @@ export function CaptureScreen({
       setCaptures(capturesRef.current)
       return true
     },
-    [settings.shutterSound, mirror, sessionId, eventId]
+    [isDslrBridgeMode, settings.shutterSound, mirror, sessionId, eventId]
   )
 
   const finishSequence = useCallback(async () => {
@@ -233,12 +376,15 @@ export function CaptureScreen({
     liveRecorderRef.current?.stop()
     adapterRef.current?.stopLiveView()
     window.swfApi.stopHotFolderWatch().catch(() => {})
+    if (isDslrBridgeMode) {
+      window.swfApi.stopDslrLiveView().catch(() => {})
+    }
     setPhase('done')
     await sleep(700)
     if (!cancelledRef.current) {
       onComplete(capturesRef.current, liveFilter, liveClipsRef.current)
     }
-  }, [onComplete, liveFilter])
+  }, [onComplete, liveFilter, isDslrBridgeMode])
 
   // DSLR / Mirrorless Hot-Folder watcher integration
   useEffect(() => {
@@ -321,7 +467,8 @@ export function CaptureScreen({
   ])
 
   const handleShutterTrigger = useCallback(async () => {
-    if (!cameraReady || phase !== 'ready' || !adapterRef.current) return
+    if (!cameraReady || phase !== 'ready') return
+    if (!isDslrBridgeMode && !adapterRef.current) return
 
     // Selective Single-Shot Retake Mode: take ONLY retakeShotIndex and return to Review
     if (isSingleRetake && retakeShotIndex !== null) {
@@ -408,6 +555,7 @@ export function CaptureScreen({
   }, [
     cameraReady,
     phase,
+    isDslrBridgeMode,
     isSingleRetake,
     retakeShotIndex,
     totalShots,
@@ -478,12 +626,20 @@ export function CaptureScreen({
         </div>
 
         <div className="justify-self-end">
+          {isDslrBridgeMode && (
+            <span
+              className="text-xs font-medium"
+              style={{ color: 'var(--swf-muted)' }}
+            >
+              DSLR USB
+            </span>
+          )}
           {isHotFolderMode && (
             <span
               className="text-xs font-medium"
               style={{ color: 'var(--swf-muted)' }}
             >
-              DSLR Hot-Folder aktif
+              DSLR Hot-Folder
             </span>
           )}
         </div>
@@ -605,25 +761,71 @@ export function CaptureScreen({
             borderColor: 'var(--swf-border)'
           }}
         >
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className="w-full h-full object-cover transition-[filter] duration-200"
-            style={{
-              transform: mirror ? 'scaleX(-1)' : 'none',
-              filter: activeFilterObj.cssFilter,
-              display: usingFallback ? 'none' : 'block'
-            }}
-          />
+          {isDslrBridgeMode ? (
+            <>
+              <canvas
+                ref={dslrCanvasRef}
+                className="w-full h-full object-cover transition-[filter] duration-200"
+                style={{
+                  transform: mirror ? 'scaleX(-1)' : 'none',
+                  filter: activeFilterObj.cssFilter,
+                  display: dslrHasFrame && !usingFallback ? 'block' : 'none'
+                }}
+              />
+              {(!dslrHasFrame || usingFallback) && (
+                <div className="w-full h-full flex flex-col items-center justify-center text-white/85 bg-zinc-900 p-8 text-center gap-3">
+                  <Camera size={42} className="opacity-60" />
+                  <strong className="font-display text-lg max-w-md">
+                    {dslrStatusMsg || 'Menghubungkan DSLR...'}
+                  </strong>
+                  {usingFallback && (
+                    <button
+                      type="button"
+                      onClick={() => setDslrRetrySeed((s) => s + 1)}
+                      className="h-10 px-5 rounded-[9px] text-xs font-semibold bg-white text-zinc-900 border-0 cursor-pointer"
+                    >
+                      Coba Hubungkan
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover transition-[filter] duration-200"
+                style={{
+                  transform: mirror ? 'scaleX(-1)' : 'none',
+                  filter: activeFilterObj.cssFilter,
+                  display: usingFallback ? 'none' : 'block'
+                }}
+              />
 
-          {usingFallback && (
-            <div className="w-full h-full flex flex-col items-center justify-center text-white/85 bg-zinc-900 p-8 text-center">
-              <Camera size={42} className="mb-3 opacity-60" />
-              <strong className="font-display text-xl">
-                Kamera tidak terdeteksi
-              </strong>
+              {usingFallback && (
+                <div className="w-full h-full flex flex-col items-center justify-center text-white/85 bg-zinc-900 p-8 text-center">
+                  <Camera size={42} className="mb-3 opacity-60" />
+                  <strong className="font-display text-xl">
+                    Kamera tidak terdeteksi
+                  </strong>
+                </div>
+              )}
+            </>
+          )}
+
+          {captureError && (
+            <div className="absolute inset-x-6 bottom-6 z-20 flex items-center justify-between gap-3 px-4 py-3 rounded-[10px] bg-red-600/90 text-white text-xs font-semibold backdrop-blur-md shadow-xl">
+              <span>{captureError}</span>
+              <button
+                type="button"
+                onClick={() => setCaptureError(null)}
+                className="px-2.5 py-1 rounded-[6px] bg-white/20 text-white border-0 cursor-pointer text-[11px] font-semibold shrink-0"
+              >
+                Tutup
+              </button>
             </div>
           )}
 

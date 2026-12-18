@@ -34,6 +34,16 @@ import {
   listKioskFrames
 } from './frameEngine'
 import {
+  captureDslrPhoto,
+  fetchDslrLiveViewFrame,
+  getDslrBridgeStatus,
+  launchDslrBridgeApp,
+  openDslrDownloadPage,
+  startDslrLiveView,
+  stopDslrLiveView,
+  testDslrCapture
+} from './dslrBridge'
+import {
   pickHotFolder,
   startHotFolderWatch,
   stopHotFolderWatch
@@ -358,6 +368,73 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.CAMERA_HOTFOLDER_STOP, async () => {
     await stopHotFolderWatch()
     return true
+  })
+
+  // DSLR / Mirrorless Direct USB Bridge (digiCamControl — Canon, Nikon, Sony, Fuji, etc.)
+  ipcMain.handle(
+    IPC_CHANNELS.CAMERA_DSLR_STATUS,
+    async (_event, baseUrl?: string) => {
+      const settings = await loadSettings()
+      return getDslrBridgeStatus(baseUrl ?? settings.dslrBridge.baseUrl)
+    }
+  )
+
+  ipcMain.handle(IPC_CHANNELS.CAMERA_DSLR_LAUNCH, async () => {
+    const settings = await loadSettings()
+    return launchDslrBridgeApp(settings.dslrBridge.baseUrl)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.CAMERA_DSLR_OPEN_DOWNLOAD, async () => {
+    return openDslrDownloadPage()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.CAMERA_DSLR_START_LIVEVIEW, async () => {
+    const settings = await loadSettings()
+    return startDslrLiveView(
+      settings.dslrBridge.baseUrl,
+      settings.dslrBridge.autoLaunchApp
+    )
+  })
+
+  ipcMain.handle(IPC_CHANNELS.CAMERA_DSLR_STOP_LIVEVIEW, async () => {
+    const settings = await loadSettings()
+    return stopDslrLiveView(settings.dslrBridge.baseUrl)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.CAMERA_DSLR_LIVEVIEW_FRAME, async () => {
+    const settings = await loadSettings()
+    return fetchDslrLiveViewFrame(settings.dslrBridge.baseUrl)
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.CAMERA_DSLR_CAPTURE,
+    async (
+      _event,
+      payload: {
+        sessionId: string
+        shotIndex: number
+        eventId?: string | null
+        mirror?: boolean
+      }
+    ) => {
+      const settings = await loadSettings()
+      return captureDslrPhoto({
+        baseUrl: settings.dslrBridge.baseUrl,
+        captureNoAf: settings.dslrBridge.captureNoAf,
+        sessionId: payload.sessionId,
+        shotIndex: payload.shotIndex,
+        eventId: payload.eventId ?? null,
+        mirror: Boolean(payload.mirror)
+      })
+    }
+  )
+
+  ipcMain.handle(IPC_CHANNELS.CAMERA_DSLR_TEST_CAPTURE, async () => {
+    const settings = await loadSettings()
+    return testDslrCapture({
+      baseUrl: settings.dslrBridge.baseUrl,
+      captureNoAf: settings.dslrBridge.captureNoAf
+    })
   })
 
   ipcMain.handle(

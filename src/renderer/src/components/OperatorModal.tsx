@@ -6,6 +6,7 @@ import {
   Check,
   Cloud,
   Copy,
+  Download,
   FolderOpen,
   Image as ImageIcon,
   Images,
@@ -14,6 +15,7 @@ import {
   Maximize2,
   Palette,
   Pencil,
+  Play,
   Plus,
   Printer,
   RefreshCw,
@@ -23,6 +25,7 @@ import {
 } from 'lucide-react'
 import type {
   BoothSettings,
+  DslrBridgeStatus,
   EventProfile,
   FrameTemplate,
   SystemPathsInfo
@@ -139,6 +142,12 @@ export function OperatorModal({
     }>
   >([])
   const [paths, setPaths] = useState<SystemPathsInfo | null>(null)
+  const [dslrStatus, setDslrStatus] = useState<DslrBridgeStatus | null>(null)
+  const [dslrUrlDraft, setDslrUrlDraft] = useState(
+    settings.dslrBridge?.baseUrl ?? 'http://127.0.0.1:5513'
+  )
+  const [startingDslr, setStartingDslr] = useState(false)
+  const [testingDslr, setTestingDslr] = useState(false)
   const [toast, setToast] = useState('')
   const [testingPrint, setTestingPrint] = useState(false)
 
@@ -196,16 +205,38 @@ export function OperatorModal({
     refreshSelectedEventFrames(selectedEvent?.id ?? null)
   }, [selectedEvent?.id, refreshSelectedEventFrames])
 
-  async function scanDevices() {
+  async function scanDevices(overrideDslrUrl?: string) {
     const camAdapter = new WebcamAdapter()
-    const [camList, printerList, sysPaths] = await Promise.all([
+    const [camList, printerList, sysPaths, dslr] = await Promise.all([
       camAdapter.listDevices(),
       window.swfApi.listPrinters(),
-      window.swfApi.getPaths()
+      window.swfApi.getPaths(),
+      window.swfApi.getDslrStatus(overrideDslrUrl)
     ])
     setCameras(camList)
     setPrinters(printerList)
     setPaths(sysPaths)
+    setDslrStatus(dslr)
+  }
+
+  useEffect(() => {
+    setDslrUrlDraft(settings.dslrBridge?.baseUrl ?? 'http://127.0.0.1:5513')
+  }, [settings.dslrBridge?.baseUrl])
+
+  async function handleTestDslrCapture() {
+    setTestingDslr(true)
+    try {
+      const res = await window.swfApi.testDslrCapture()
+      notify(res.message)
+      if (res.ok) {
+        const fresh = await window.swfApi.getDslrStatus()
+        setDslrStatus(fresh)
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal tes jepret')
+    } finally {
+      setTestingDslr(false)
+    }
   }
 
   useEffect(() => {
@@ -1279,26 +1310,191 @@ export function OperatorModal({
                 borderColor: 'var(--swf-border)'
               }}
             >
-              <SettingRow
-                label="Mode Kamera"
-                hint="Webcam langsung atau DSLR via Hot-Folder (EOS Utility / digiCamControl)"
-              >
+              <SettingRow label="Mode Kamera">
                 <SegmentedControl
                   value={settings.cameraAdapter}
-                  onChange={(val) => {
-                    onUpdateSettings({ cameraAdapter: val })
+                  onChange={async (val) => {
+                    await onUpdateSettings({ cameraAdapter: val })
+                    if (val === 'dslr-bridge') {
+                      const status = await window.swfApi.getDslrStatus()
+                      setDslrStatus(status)
+                      if (status.installed && !status.webserverReachable) {
+                        setStartingDslr(true)
+                        window.swfApi
+                          .launchDslrBridge()
+                          .then(() => window.swfApi.getDslrStatus())
+                          .then(setDslrStatus)
+                          .catch(() => {})
+                          .finally(() => setStartingDslr(false))
+                      }
+                    }
                     notify(
-                      val === 'hotfolder'
-                        ? 'Mode DSLR Hot-Folder aktif'
-                        : 'Mode Webcam aktif'
+                      val === 'dslr-bridge'
+                        ? 'Mode DSLR USB aktif'
+                        : val === 'hotfolder'
+                          ? 'Mode Hot-Folder aktif'
+                          : 'Mode Webcam aktif'
                     )
                   }}
                   options={[
                     { value: 'webcam', label: 'Webcam / Capture' },
-                    { value: 'hotfolder', label: 'DSLR Hot-Folder' }
+                    { value: 'dslr-bridge', label: 'DSLR USB' },
+                    { value: 'hotfolder', label: 'Hot-Folder' }
                   ]}
                 />
               </SettingRow>
+
+              {settings.cameraAdapter === 'dslr-bridge' && (
+                <>
+                  <SettingRow
+                    label="Status DSLR USB"
+                    hint={
+                      startingDslr
+                        ? 'Menyalakan DSLR Engine...'
+                        : (dslrStatus?.message ?? 'Memeriksa koneksi...')
+                    }
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{
+                          background:
+                            dslrStatus && dslrStatus.cameras.length > 0
+                              ? '#16A34A'
+                              : dslrStatus?.webserverReachable
+                                ? '#D97706'
+                                : '#DC2626'
+                        }}
+                      />
+                      {!dslrStatus?.installed && (
+                        <button
+                          type="button"
+                          onClick={() => window.swfApi.openDslrDownload()}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[8px] text-xs font-semibold border cursor-pointer"
+                          style={{
+                            background: 'transparent',
+                            borderColor: 'var(--swf-border)',
+                            color: 'var(--swf-ink)'
+                          }}
+                        >
+                          <Download size={13} />
+                          Download
+                        </button>
+                      )}
+                      {dslrStatus?.installed && !dslrStatus.webserverReachable && (
+                        <button
+                          type="button"
+                          disabled={startingDslr}
+                          onClick={async () => {
+                            setStartingDslr(true)
+                            try {
+                              const res = await window.swfApi.launchDslrBridge()
+                              notify(res.message)
+                              await scanDevices()
+                            } finally {
+                              setStartingDslr(false)
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[8px] text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                          style={{
+                            background: 'transparent',
+                            borderColor: 'var(--swf-border)',
+                            color: 'var(--swf-ink)'
+                          }}
+                        >
+                          <Play size={13} />
+                          {startingDslr ? 'Menyalakan...' : 'Aktifkan'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={
+                          testingDslr ||
+                          !dslrStatus?.webserverReachable ||
+                          dslrStatus.cameras.length === 0
+                        }
+                        onClick={handleTestDslrCapture}
+                        className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[8px] text-xs font-semibold border-0 cursor-pointer disabled:opacity-40"
+                        style={{
+                          background: 'var(--swf-coral)',
+                          color: 'var(--swf-on-primary)'
+                        }}
+                      >
+                        <Camera size={13} />
+                        {testingDslr ? 'Menjepret...' : 'Tes Jepret'}
+                      </button>
+                    </div>
+                  </SettingRow>
+
+                  <SettingRow label="Shutter Fokus">
+                    <SegmentedControl
+                      value={settings.dslrBridge?.captureNoAf ? 'noaf' : 'af'}
+                      onChange={(val) =>
+                        onUpdateSettings({
+                          dslrBridge: {
+                            ...(settings.dslrBridge ?? {
+                              baseUrl: 'http://127.0.0.1:5513',
+                              captureNoAf: false,
+                              autoLaunchApp: true
+                            }),
+                            captureNoAf: val === 'noaf'
+                          }
+                        })
+                      }
+                      options={[
+                        { value: 'af', label: 'Autofokus' },
+                        { value: 'noaf', label: 'Tanpa AF' }
+                      ]}
+                    />
+                  </SettingRow>
+
+                  <SettingRow label="Port Engine">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={dslrUrlDraft}
+                        onChange={(e) => setDslrUrlDraft(e.target.value)}
+                        onBlur={async () => {
+                          const clean =
+                            dslrUrlDraft.trim() || 'http://127.0.0.1:5513'
+                          setDslrUrlDraft(clean)
+                          await onUpdateSettings({
+                            dslrBridge: {
+                              ...(settings.dslrBridge ?? {
+                                baseUrl: 'http://127.0.0.1:5513',
+                                captureNoAf: false,
+                                autoLaunchApp: true
+                              }),
+                              baseUrl: clean
+                            }
+                          })
+                          scanDevices(clean)
+                        }}
+                        className="w-[210px] h-9 px-3 rounded-[8px] border text-xs font-mono outline-none"
+                        style={{
+                          background: isDark ? '#141415' : '#F8F8F6',
+                          borderColor: 'var(--swf-border)',
+                          color: 'var(--swf-ink)'
+                        }}
+                      />
+                    </div>
+                  </SettingRow>
+
+                  {dslrStatus && dslrStatus.cameras.length === 0 && (
+                    <div
+                      className="py-3 border-b text-xs"
+                      style={{
+                        borderColor: 'var(--swf-border)',
+                        color: 'var(--swf-muted)'
+                      }}
+                    >
+                      Colok kamera Canon / Nikon / Sony via USB (tutup Canon EOS
+                      Utility jika sedang terbuka), lalu klik{' '}
+                      <strong>Pindai Ulang</strong>.
+                    </div>
+                  )}
+                </>
+              )}
 
               {settings.cameraAdapter === 'hotfolder' && (
                 <SettingRow
@@ -1332,41 +1528,38 @@ export function OperatorModal({
                 </SettingRow>
               )}
 
-              <SettingRow
-                label={
-                  settings.cameraAdapter === 'hotfolder'
-                    ? 'Kamera Live View (Opsional)'
-                    : 'Kamera'
-                }
-                hint={
-                  settings.cameraAdapter === 'hotfolder'
-                    ? 'Webcam / HDMI capture card untuk pratinjau pose di layar'
-                    : 'Webcam atau capture card'
-                }
-              >
-                <select
-                  value={settings.selectedCameraDeviceId ?? ''}
-                  onChange={(e) => {
-                    onUpdateSettings({
-                      selectedCameraDeviceId: e.target.value || null
-                    })
-                    notify('Kamera dipilih')
-                  }}
-                  className="w-[260px] h-10 px-3 rounded-[8px] border text-xs font-medium outline-none"
-                  style={{
-                    background: isDark ? '#141415' : '#F8F8F6',
-                    borderColor: 'var(--swf-border)',
-                    color: 'var(--swf-ink)'
-                  }}
+              {settings.cameraAdapter !== 'dslr-bridge' && (
+                <SettingRow
+                  label={
+                    settings.cameraAdapter === 'hotfolder'
+                      ? 'Kamera Live View (Opsional)'
+                      : 'Kamera'
+                  }
                 >
-                  <option value="">Otomatis (Default)</option>
-                  {cameras.map((cam) => (
-                    <option key={cam.deviceId} value={cam.deviceId}>
-                      {cam.label}
-                    </option>
-                  ))}
-                </select>
-              </SettingRow>
+                  <select
+                    value={settings.selectedCameraDeviceId ?? ''}
+                    onChange={(e) => {
+                      onUpdateSettings({
+                        selectedCameraDeviceId: e.target.value || null
+                      })
+                      notify('Kamera dipilih')
+                    }}
+                    className="w-[260px] h-10 px-3 rounded-[8px] border text-xs font-medium outline-none"
+                    style={{
+                      background: isDark ? '#141415' : '#F8F8F6',
+                      borderColor: 'var(--swf-border)',
+                      color: 'var(--swf-ink)'
+                    }}
+                  >
+                    <option value="">Otomatis (Default)</option>
+                    {cameras.map((cam) => (
+                      <option key={cam.deviceId} value={cam.deviceId}>
+                        {cam.label}
+                      </option>
+                    ))}
+                  </select>
+                </SettingRow>
+              )}
 
               <SettingRow label="Printer" hint="Output 4R 1200×1800 px (Silent Print borderless)">
                 <div className="flex items-center gap-2">

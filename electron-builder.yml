@@ -17,6 +17,8 @@ extraResources:
     to: brand
   - from: resources/frames
     to: frames
+  - from: resources/dslr-bridge
+    to: dslr-bridge
 asar: true
 asarUnpack:
   - node_modules/sharp/**

@@ -37,12 +37,23 @@ export class LiveClipRecorder {
     if (!v || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
       return
     }
+    this.pushFrame(v, v.videoWidth, v.videoHeight, this.mirror)
+  }
 
-    const targetW = Math.min(RING_TARGET_WIDTH, v.videoWidth)
-    const targetH = Math.max(
-      2,
-      Math.round((v.videoHeight / v.videoWidth) * targetW)
-    )
+  /**
+   * Pushes an arbitrary frame source (webcam video or DSLR live-view ImageBitmap/canvas)
+   * into the rolling ring buffer so Live Photo MP4 works identically on DSLR Direct USB.
+   */
+  pushFrame(
+    source: CanvasImageSource,
+    srcWidth: number,
+    srcHeight: number,
+    mirror: boolean
+  ): void {
+    if (srcWidth <= 0 || srcHeight <= 0) return
+
+    const targetW = Math.min(RING_TARGET_WIDTH, srcWidth)
+    const targetH = Math.max(2, Math.round((srcHeight / srcWidth) * targetW))
 
     let slotCanvas = this.pool[this.writeIndex]
     if (!slotCanvas) {
@@ -58,11 +69,11 @@ export class LiveClipRecorder {
     if (!ctx) return
 
     ctx.save()
-    if (this.mirror) {
+    if (mirror) {
       ctx.translate(targetW, 0)
       ctx.scale(-1, 1)
     }
-    ctx.drawImage(v, 0, 0, targetW, targetH)
+    ctx.drawImage(source, 0, 0, targetW, targetH)
     ctx.restore()
 
     this.writeIndex = (this.writeIndex + 1) % RING_SIZE

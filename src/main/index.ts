@@ -4,11 +4,13 @@ import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { ensureAppDirectories, getBrandAssetPath } from './paths'
 import { registerMediaScheme, setupMediaProtocolHandler } from './protocol'
 import { registerIpcHandlers } from './ipcHandlers'
+import { launchDslrBridgeApp, shutdownDslrSidecar } from './dslrBridge'
 import { stopHotFolderWatch } from './hotFolderWatcher'
 import {
   stopLocalGalleryServer,
   syncLocalGalleryServerWithSettings
 } from './localGalleryServer'
+import { loadSettings } from './settingsStore'
 import { startSyncWorker, stopSyncWorker } from './syncWorker'
 import {
   cleanupOldUploadedSessions,
@@ -106,15 +108,34 @@ app.whenReady().then(async () => {
 
   mainWindow = createMainWindow()
 
+  // Warm-start bundled DSLR USB Engine silently in background only when DSLR USB mode is selected
+  loadSettings()
+    .then((s) => {
+      if (s.cameraAdapter === 'dslr-bridge' && s.dslrBridge.autoLaunchApp) {
+        launchDslrBridgeApp(s.dslrBridge.baseUrl).catch(() => {})
+      }
+    })
+    .catch(() => {})
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindow = createMainWindow()
+
+  // Warm-start bundled DSLR USB Engine silently in background only when DSLR USB mode is selected
+  loadSettings()
+    .then((s) => {
+      if (s.cameraAdapter === 'dslr-bridge' && s.dslrBridge.autoLaunchApp) {
+        launchDslrBridgeApp(s.dslrBridge.baseUrl).catch(() => {})
+      }
+    })
+    .catch(() => {})
     }
   })
 })
 
 app.on('before-quit', () => {
   stopHotFolderWatch().catch(() => {})
+  shutdownDslrSidecar()
   stopSyncWorker()
   stopLocalGalleryServer().catch(() => {})
   closeUploadQueueDb()

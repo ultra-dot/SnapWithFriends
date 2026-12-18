@@ -1,6 +1,6 @@
 {
   "name": "swf-desktop-photobooth",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Snap With Friends (SWF) — Offline-First Desktop Photobooth App",
   "main": "./out/main/index.js",
   "author": "Snap With Friends",
@@ -13,6 +13,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "prepare:brand": "node scripts/prepare-brand-assets.mjs",
+    "prepare:dslr": "node scripts/prepare-dslr-bridge.mjs",
     "build:icon": "node scripts/build-win-icon.mjs",
     "import:frames": "node scripts/import-greenscreen-frames.mjs",
     "generate:frames": "node scripts/generate-dummy-frames.mjs",

@@ -54,7 +54,8 @@ export function PinModal({ onClose, onVerified }: PinModalProps) {
         className="animate-modal-in relative w-full max-w-[380px] rounded-[16px] p-7 flex flex-col items-center shadow-2xl border"
         style={{
           background: 'var(--swf-bg)',
-          borderColor: 'var(--swf-border)'
+          borderColor: 'var(--swf-border)',
+          color: 'var(--swf-ink)'
         }}
       >
         <button
@@ -145,7 +146,7 @@ export function PinModal({ onClose, onVerified }: PinModalProps) {
           <button
             type="button"
             onClick={() => appendDigit('0')}
-            className="h-14 rounded-2xl font-display text-xl font-semibold border cursor-pointer transition-transform active:scale-95"
+            className="h-14 rounded-[10px] font-display text-xl font-semibold border cursor-pointer transition-transform active:scale-95"
             style={{
               background: 'var(--swf-surface)',
               borderColor: 'var(--swf-border)',

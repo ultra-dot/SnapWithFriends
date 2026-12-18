@@ -26,10 +26,10 @@ Seluruh alur kiosk hingga manajemen galeri operator (direkam menggunakan mode *S
 1. **Idle Screen** — Layar pembuka touch-first dengan rotasi showcase strip dan hidden operator trigger (ketuk logo 5×).
 2. **Payment & Voucher Gate** — Pilihan jumlah cetak (`1–4 lembar`), QRIS statis, dan modal kode voucher (gratis, diskon `%`, atau potongan `Rp`).
 3. **Frame Selection** — Grid template 2:3 tanpa scroll (paginasi otomatis, mendukung frame 2×6 duplikat maupun grid 4R unik).
-4. **Live Capture** — Live preview dominan dengan opsi Timer (`Mati / 3 / 5 dtk`), Cermin, 8 filter real-time, dukungan shutter `Space / Enter`, dan DSLR Hot-Folder.
-5. **Interactive Review & Edit** — Drag-to-pan dan zoom `1.0×–1.8×` pada 60 FPS dengan matematika crop identik 1:1 terhadap render 300 DPI Sharp, tap-to-assign foto antar kotak, serta selective single-shot retake.
-6. **300 DPI Print & Instant QR** — Cetak 4R borderless senyap ke Windows Print Spooler dan tampilkan QR `www.swfriends.my.id/g/SWF-XXXXX` secara instan tanpa menunggu upload selesai.
-7. **Operator Dashboard** — Panel ber-PIN untuk manajemen Booth, Event Khusus, Voucher Pro, Perangkat, Visual Frame Builder, Cloud Sync, dan Galeri Lokal (preview, reprint 1 klik, bulk delete, export CSV).
+4. **Live Capture** — Live preview dominan dengan opsi Timer (`Mati / 3 / 5 dtk`), Cermin, 8 filter real-time, **Live Frame Preview 1:1** di sisi kanan, dukungan shutter `Space / Enter`, **DSLR / Mirrorless Direct USB** (Canon, Nikon, Sony, Fuji), dan DSLR Hot-Folder.
+5. **Interactive Review & Edit** — Drag-to-pan dan zoom `1.0×–1.8×` pada 60 FPS dengan matematika crop identik 1:1 terhadap render 300 DPI Sharp, tap-to-assign foto antar kotak, selective single-shot retake, dan pop-up **Jumlah Cetak (`- X +`)** dengan hitung add-on QRIS otomatis.
+6. **300 DPI Print, Live Photo MP4 & Instant QR** — Cetak 4R borderless senyap ke Windows Print Spooler, render **Live Photo MP4 H.264** (looping di dalam frame), dan tampilkan QR `www.swfriends.my.id/g/SWF-XXXXX` secara instan tanpa menunggu upload selesai.
+7. **Operator Dashboard** — Panel ber-PIN untuk manajemen Booth, **Tampilan & Branding** (background warna/foto/video loop MP4, 4 font offline, warna tombol & teks, logo kustom), Event Khusus, Voucher Pro, Perangkat, Visual Frame Builder, Cloud Sync, dan Galeri Lokal (preview foto + Live Photo, QR sesi, reprint 1 klik, bulk delete, export CSV).
 
 ---
 
@@ -65,10 +65,10 @@ Seluruh alur kiosk hingga manajemen galeri operator (direkam menggunakan mode *S
 | :--- | :--- | :--- |
 | **Desktop Runtime** | Electron 35, `electron-vite`, Vite 6 | Kiosk fullscreen Windows, akses langsung Print Spooler, filesystem, dan native SQLite tanpa dependensi server eksternal. |
 | **Frontend UI** | React 19, TypeScript 5, Tailwind CSS v4 | UI touch-first zero-scroll dengan animasi GPU-accelerated dan strict typing end-to-end antara Main, Preload, dan Renderer. |
-| **Typography & Icons** | `@fontsource/inter`, `lucide-react` | Seluruh font di-bundle lokal agar tampilan identik 100% dalam kondisi offline total. |
+| **Typography & Icons** | `@fontsource/inter`, `@fontsource/fredoka`, `lucide-react` | Seluruh font di-bundle lokal agar tampilan dan preset font identik 100% dalam kondisi offline total. |
 | **Image Engine** | `sharp` (`sharp.cache(false)`) | Compositing paralel 300 DPI (`1200×1800 px` sRGB `4:4:4`), chroma-key otomatis untuk template greenscreen, dan 8 filter warna tanpa file locking di Windows. |
 | **Local Queue & Storage** | Native `node:sqlite` (WAL mode) | Antrean upload offline persisten bawaan Node 22 / Electron 35 — tahan mati lampu dan bebas isu kompilasi C++ native module di Windows. |
-| **Hardware Capture** | WebRTC `getUserMedia`, `chokidar` | Mendukung webcam/HDMI capture card (dengan proteksi anti-zombie stream) sekaligus kamera DSLR/Mirrorless via Hot-Folder tethering. |
+| **Hardware Capture** | WebRTC `getUserMedia`, Bundled DSLR USB Bridge, `chokidar` | Mendukung webcam/HDMI capture card, kamera **DSLR/Mirrorless Direct USB** (Canon, Nikon, Sony, Fuji — Live View + Auto-Shutter + Full-Res JPG), serta Hot-Folder tethering. |
 | **Printing & QR** | Electron Silent Print, `qrcode`, `nanoid` | Cetak 4R (`4×6 in`) borderless tanpa dialog print OS dan generasi SVG QR code secara offline dalam hitungan milidetik. |
 | **Packaging** | `electron-builder` | Menghasilkan Windows NSIS Installer (`.exe`) dan versi Portable dengan `sharp` unpacked serta aset frame/brand terbundel rapi. |
 
@@ -81,7 +81,9 @@ Seluruh alur kiosk hingga manajemen galeri operator (direkam menggunakan mode *S
 - **Event Reguler:** Melewati layar pembayaran (unlimited) menggunakan daftar template reguler.
 - **Event Khusus:** Profil terisolasi per acara/klien (`events/<slug>/{frames,sessions,prints}`), frame khusus event, auto-skip jika hanya 1 frame, dan filter laporan per event.
 
-### Studio Imaging & Frame Builder
+### Studio Imaging, Live Photo & Custom Branding
+- **Live Photo MP4 di Dalam Frame:** Rolling ring buffer merekam momen sebelum jepret dan merender video MP4 H.264 (`720×1080`) di dalam frame photostrip — otomatis diputar ulang di layar selesai, galeri lokal, dan halaman QR tamu (`www.swfriends.my.id/g/SWF-XXXXX`).
+- **Custom Tampilan & Branding:** Ubah background layar kiosk dengan warna solid, gambar, atau **video loop MP4/WebM**, atur overlay gelap, warna tombol & teks otomatis kontras, 4 preset font offline, judul/tombol layar depan, dan upload logo kustom event.
 - **Visual Frame Builder:** Upload PNG transparan maupun **greenscreen** (auto chroma-key & deteksi koordinat kotak otomatis), drag-and-resize slot dengan garis sobek tengah, serta sakelar *Duplikat Kiri-Kanan (3 Foto × 2 Strip)* vs *Semua Unik*.
 - **8 Filter Studio:** `Original`, `B&W`, `Vintage`, `Soft Glow`, `Cool Film`, `Matte`, `Peach`, dan `Noir` dengan live preview di layar kamera dan thumbnail foto asli di layar edit.
 

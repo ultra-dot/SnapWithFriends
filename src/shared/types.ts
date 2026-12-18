@@ -138,6 +138,26 @@ export interface CustomThemeConfig {
   showIdleShowcase: boolean
 }
 
+export interface DslrBridgeConfig {
+  /** digiCamControl built-in webserver URL (default http://127.0.0.1:5513) */
+  baseUrl: string
+  /** Bypass autofocus on shutter (CaptureNoAf) to avoid focus hunting in dim booths */
+  captureNoAf: boolean
+  /** Auto-launch digiCamControl if installed when entering capture screen */
+  autoLaunchApp: boolean
+}
+
+export interface DslrBridgeStatus {
+  bundled: boolean
+  installed: boolean
+  executablePath: string | null
+  webserverReachable: boolean
+  cameras: string[]
+  activeCamera: string | null
+  liveViewAvailable: boolean
+  message: string
+}
+
 export interface BoothSettings {
   mode: OperationalMode
   operatorPin: string
@@ -150,9 +170,10 @@ export interface BoothSettings {
   maxAddOnCopies: number
   baseSessionPrice: number
   extraCopyPrice: number
-  cameraAdapter: 'webcam' | 'hotfolder'
+  cameraAdapter: 'webcam' | 'dslr-bridge' | 'hotfolder'
   selectedCameraDeviceId: string | null
   hotFolderPath: string
+  dslrBridge: DslrBridgeConfig
   mirrorLiveView: boolean
   shutterSound: boolean
   printerAdapter: 'mock' | 'windows-silent'
@@ -213,6 +234,11 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
   cameraAdapter: 'webcam',
   selectedCameraDeviceId: null,
   hotFolderPath: '',
+  dslrBridge: {
+    baseUrl: 'http://127.0.0.1:5513',
+    captureNoAf: false,
+    autoLaunchApp: true
+  },
   mirrorLiveView: true,
   shutterSound: true,
   printerAdapter: 'mock',

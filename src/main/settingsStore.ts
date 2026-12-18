@@ -62,6 +62,10 @@ export async function loadSettings(): Promise<BoothSettings> {
         ...DEFAULT_BOOTH_SETTINGS.cloudSync,
         ...(parsed.cloudSync ?? {})
       },
+      dslrBridge: {
+        ...DEFAULT_BOOTH_SETTINGS.dslrBridge,
+        ...(parsed.dslrBridge ?? {})
+      },
       customTheme: hydrateCustomTheme(parsed.customTheme)
     }
   } catch {
@@ -82,6 +86,9 @@ export async function saveSettings(
     cloudSync: patch.cloudSync
       ? { ...current.cloudSync, ...patch.cloudSync }
       : current.cloudSync,
+    dslrBridge: patch.dslrBridge
+      ? { ...current.dslrBridge, ...patch.dslrBridge }
+      : current.dslrBridge,
     customTheme: patch.customTheme
       ? hydrateCustomTheme({ ...current.customTheme, ...patch.customTheme })
       : hydrateCustomTheme(current.customTheme)

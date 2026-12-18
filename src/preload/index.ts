@@ -7,6 +7,7 @@ import type {
   CompositeRequest,
   CompositeResult,
   CreateEventRequest,
+  DslrBridgeStatus,
   EventProfile,
   FrameTemplate,
   LocalGalleryOverview,
@@ -80,6 +81,26 @@ export interface SwfApi {
       sourceFilename: string
     }) => void
   ) => () => void
+
+  getDslrStatus: (baseUrl?: string) => Promise<DslrBridgeStatus>
+  launchDslrBridge: () => Promise<{ ok: boolean; message: string }>
+  openDslrDownload: () => Promise<boolean>
+  startDslrLiveView: () => Promise<{ ok: boolean; message: string }>
+  stopDslrLiveView: () => Promise<boolean>
+  fetchDslrLiveViewFrame: () => Promise<Uint8Array | null>
+  captureDslrPhoto: (payload: {
+    sessionId: string
+    shotIndex: number
+    eventId?: string | null
+    mirror?: boolean
+  }) => Promise<SavedCapture>
+  testDslrCapture: () => Promise<{
+    ok: boolean
+    message: string
+    filename?: string
+    width?: number
+    height?: number
+  }>
 
   validateVoucher: (
     req: VoucherValidationRequest
@@ -210,6 +231,22 @@ const swfApi: SwfApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.CAMERA_HOTFOLDER_PHOTO, listener)
     }
   },
+
+  getDslrStatus: (baseUrl) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_STATUS, baseUrl),
+  launchDslrBridge: () => ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_LAUNCH),
+  openDslrDownload: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_OPEN_DOWNLOAD),
+  startDslrLiveView: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_START_LIVEVIEW),
+  stopDslrLiveView: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_STOP_LIVEVIEW),
+  fetchDslrLiveViewFrame: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_LIVEVIEW_FRAME),
+  captureDslrPhoto: (payload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_CAPTURE, payload),
+  testDslrCapture: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_TEST_CAPTURE),
 
   validateVoucher: (req) =>
     ipcRenderer.invoke(IPC_CHANNELS.PAYMENT_VALIDATE_VOUCHER, req),

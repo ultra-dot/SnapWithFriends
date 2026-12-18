@@ -27,6 +27,15 @@ export const IPC_CHANNELS = {
   CAMERA_HOTFOLDER_STOP: 'swf:camera:hotfolder-stop',
   CAMERA_HOTFOLDER_PHOTO: 'swf:camera:hotfolder-photo',
 
+  CAMERA_DSLR_STATUS: 'swf:camera:dslr-status',
+  CAMERA_DSLR_LAUNCH: 'swf:camera:dslr-launch',
+  CAMERA_DSLR_START_LIVEVIEW: 'swf:camera:dslr-start-liveview',
+  CAMERA_DSLR_STOP_LIVEVIEW: 'swf:camera:dslr-stop-liveview',
+  CAMERA_DSLR_LIVEVIEW_FRAME: 'swf:camera:dslr-liveview-frame',
+  CAMERA_DSLR_CAPTURE: 'swf:camera:dslr-capture',
+  CAMERA_DSLR_TEST_CAPTURE: 'swf:camera:dslr-test-capture',
+  CAMERA_DSLR_OPEN_DOWNLOAD: 'swf:camera:dslr-open-download',
+
   PAYMENT_VALIDATE_VOUCHER: 'swf:payment:validate-voucher',
   PAYMENT_REDEEM_VOUCHER: 'swf:payment:redeem-voucher',
   PAYMENT_GENERATE_MOCK_QRIS: 'swf:payment:generate-mock-qris',

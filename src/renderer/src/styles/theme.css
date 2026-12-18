@@ -50,6 +50,7 @@
   --swf-purple-soft: rgba(242, 242, 239, 0.1);
   --swf-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
   --swf-shadow-coral: 0 14px 34px rgba(0, 0, 0, 0.4);
+  color: var(--swf-ink);
 }
 
 *,
