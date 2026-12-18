@@ -126,6 +126,7 @@ async function ensureSidecarSettingsXml(port: number): Promise<void> {
     ['UseWebserver', 'true'],
     ['WebserverPort', String(port)],
     ['AllowWebserverActions', 'true'],
+    ['DisableNativeDrivers', 'false'],
     ['StartMinimized', 'true'],
     ['MinimizeToTrayIcon', 'false'],
     ['HideTrayNotifications', 'true'],
@@ -319,6 +320,25 @@ export async function getDslrBridgeStatus(
     1200
   )
   const liveViewAvailable = isValidJpeg(lvBytes)
+
+  // Secondary check: some older Canon/Nikon bodies omit `list cameras` or `camera.name`,
+  // yet still respond to property queries (ISO/battery) or stream Live View frames.
+  if (cameras.length === 0) {
+    if (liveViewAvailable) {
+      activeCamera = 'Kamera USB Aktif'
+      cameras.push(activeCamera)
+    } else {
+      const isoRes = await fetchTextWithTimeout(
+        `${baseUrl}/?slc=get&param1=camera.isonumber&param2=`,
+        1000
+      )
+      const isoVal = cleanSlcValue(isoRes.text)
+      if (isoVal && /^(\d+|auto)$/i.test(isoVal)) {
+        activeCamera = 'Kamera USB Aktif'
+        cameras.push(activeCamera)
+      }
+    }
+  }
 
   const message =
     cameras.length > 0
@@ -580,10 +600,18 @@ async function triggerAndDownloadRawDslr(options: {
 
   let trig = await fetchTextWithTimeout(primaryUrl, 6000)
   if (!trig.ok || /^error/i.test(trig.text.trim())) {
-    const fallbackUrl = captureNoAf
-      ? `${baseUrl}/?slc=capturenoaf&param1=&param2=`
-      : `${baseUrl}/?slc=capture&param1=&param2=`
-    trig = await fetchTextWithTimeout(fallbackUrl, 6000)
+    const lvCaptureRes = await fetchTextWithTimeout(
+      `${baseUrl}/?CMD=LiveView_Capture`,
+      6000
+    )
+    if (lvCaptureRes.ok && !/^error/i.test(lvCaptureRes.text.trim())) {
+      trig = lvCaptureRes
+    } else {
+      const fallbackUrl = captureNoAf
+        ? `${baseUrl}/?slc=capturenoaf&param1=&param2=`
+        : `${baseUrl}/?slc=capture&param1=&param2=`
+      trig = await fetchTextWithTimeout(fallbackUrl, 6000)
+    }
   }
 
   if (!trig.ok) {
@@ -715,5 +743,206 @@ export async function testDslrCapture(options: {
       ok: false,
       message: err instanceof Error ? err.message : 'Gagal tes jepret DSLR'
     }
+  }
+}
+
+export interface DslrDiagnosticReport {
+  generatedAt: string
+  summary: string
+  reportText: string
+  appLogPath: string
+}
+
+async function runReadOnlyPowerShell(
+  script: string,
+  timeoutMs = 5000
+): Promise<string> {
+  if (process.platform !== 'win32') return '(Non-Windows)'
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        timeout: timeoutMs,
+        windowsHide: true,
+        maxBuffer: 256 * 1024
+      }
+    )
+    const out = (stdout || '').trim()
+    if (out) return out
+    const err = (stderr || '').trim()
+    return err ? `(stderr) ${err.slice(0, 300)}` : '(tidak ada)'
+  } catch (err) {
+    return `(gagal query: ${err instanceof Error ? err.message : String(err)})`
+  }
+}
+
+function summarizeBody(res: { ok: boolean; status: number; text: string }): string {
+  const clean = res.text.replace(/\s+/g, ' ').trim()
+  const preview = clean.length > 180 ? `${clean.slice(0, 180)}...` : clean
+  return `HTTP ${res.status} (${res.ok ? 'OK' : 'FAIL'}) -> ${preview || '<kosong>'}`
+}
+
+/**
+ * Collects a strictly read-only diagnostic snapshot so remote operators/clients
+ * can copy-paste exact USB, process, HTTP API, and digiCamControl app.log traces.
+ */
+export async function getDslrDiagnostics(
+  rawBaseUrl?: string
+): Promise<DslrDiagnosticReport> {
+  const generatedAt = new Date().toISOString()
+  const baseUrl = normalizeBaseUrl(rawBaseUrl)
+  const { executablePath, bundled } = await resolveDslrBridgeExecutable()
+
+  let edsdkInfo = 'tidak dicek (engine path kosong)'
+  let edsdkMissing = false
+  if (executablePath) {
+    const edsdkPath = path.join(path.dirname(executablePath), 'EDSDK.dll')
+    try {
+      const st = await fs.stat(edsdkPath)
+      edsdkInfo = `ADA (${(st.size / 1024).toFixed(0)} KB)`
+    } catch {
+      edsdkInfo = 'HILANG! (kemungkinan terhapus antivirus)'
+      edsdkMissing = true
+    }
+  }
+
+  // 1. Live HTTP API probes (fast parallel timeouts)
+  const [
+    rootRes,
+    listCamRes,
+    camNameRes,
+    camRes,
+    isoRes,
+    batteryRes,
+    lastCapRes,
+    folderRes,
+    lvBytes
+  ] = await Promise.all([
+    fetchTextWithTimeout(`${baseUrl}/`, 1500),
+    fetchTextWithTimeout(`${baseUrl}/?slc=list&param1=cameras&param2=`, 1500),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera.name&param2=`, 1500),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera&param2=`, 1500),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera.isonumber&param2=`, 1200),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=camera.battery&param2=`, 1200),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=lastcaptured&param2=`, 1200),
+    fetchTextWithTimeout(`${baseUrl}/?slc=get&param1=session.folder&param2=`, 1200),
+    fetchBytesWithTimeout(`${baseUrl}/liveview.jpg?t=${Date.now()}`, 1200)
+  ])
+
+  // 2. Read-only Windows USB / Imaging devices & potentially conflicting processes
+  const [usbDevices, cameraProcesses] = await Promise.all([
+    runReadOnlyPowerShell(
+      `$d = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { ($_.Class -in @('Image','WPD','Camera')) -or ($_.FriendlyName -match 'Canon|EOS|Nikon|Sony|Fuji|Lumix|MTP|DSLR|1100D|Camera') }; if ($d) { $d | Select-Object Status, Class, FriendlyName, InstanceId | Format-Table -AutoSize | Out-String -Width 180 } else { '(tidak ada perangkat kamera/imaging terdeteksi di Windows)' }`
+    ),
+    runReadOnlyPowerShell(
+      `$p = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'CameraControl|EOS|Canon|digiCam|dslrBooth|Nikon|ImagingEdge|Webcam|OBS|vMix|Snap' }; if ($p) { $p | Select-Object ProcessName, Id, MainWindowTitle | Format-Table -AutoSize | Out-String -Width 160 } else { '(tidak ada proses kamera aktif)' }`
+    )
+  ])
+
+  // 3. Read digiCamControl settings.xml flags & app.log tail
+  const programData = process.env.ProgramData || 'C:\\ProgramData'
+  const settingsXmlPath = path.join(programData, 'digiCamControl', 'settings.xml')
+  const appLogPath = path.join(programData, 'digiCamControl', 'Log', 'app.log')
+
+  let settingsSummary = '(settings.xml tidak ditemukan)'
+  try {
+    const xml = await fs.readFile(settingsXmlPath, 'utf-8')
+    const keys = [
+      'UseWebserver',
+      'WebserverPort',
+      'AllowWebserverActions',
+      'DisableNativeDrivers',
+      'WebcamSupport',
+      'StartMinimized',
+      'MinimizeToTrayIcon'
+    ]
+    settingsSummary = keys
+      .map((k) => {
+        const m = xml.match(new RegExp(`<${k}>([^<]*)</${k}>`, 'i'))
+        return `  ${k} = ${m ? m[1] : '<tidak ada>'}`
+      })
+      .join('\n')
+  } catch {
+    // ignore
+  }
+
+  let appLogTail = '(app.log belum ada / belum bisa dibaca)'
+  try {
+    const rawLog = await fs.readFile(appLogPath, 'utf-8')
+    const lines = rawLog.split(/\r?\n/).filter((l) => l.trim().length > 0)
+    appLogTail = lines.slice(-50).join('\n') || '(app.log kosong)'
+  } catch {
+    // ignore
+  }
+
+  // 4. Auto-diagnosis summary
+  const hints: string[] = []
+  if (edsdkMissing) {
+    hints.push('EDSDK.dll hilang (kemungkinan dikarantina antivirus).')
+  }
+  if (/EOSUtility|EOS Utility|EOSUPNPSV|Canon/i.test(cameraProcesses)) {
+    hints.push(
+      'Terdeteksi aplikasi Canon (EOS Utility) berjalan di background — wajib ditutup total karena mengunci port USB.'
+    )
+  }
+  if (!rootRes.ok && !listCamRes.ok) {
+    hints.push('Webserver DSLR Engine tidak merespons di ' + baseUrl + '.')
+  }
+  if (!/Canon|EOS|Nikon|Sony|Fuji|1100D/i.test(usbDevices)) {
+    hints.push(
+      'Windows belum mendeteksi kamera DSLR di USB — cek kabel data Mini-USB, coba colok langsung ke port USB 2.0 (jangan hub), pastikan kamera menyala.'
+    )
+  } else if (/Error|Degraded|Unknown/i.test(usbDevices)) {
+    hints.push('Kamera terlihat di Windows tapi status driver bermasalah (Error).')
+  }
+  if (/WIA_ERROR_BUSY|EDS_ERR_DEVICE_BUSY|Unable to connect/i.test(appLogTail)) {
+    hints.push('Log engine mencatat DEVICE BUSY / gagal koneksi — tutup app kamera lain lalu cabut-colok USB.')
+  }
+  if (hints.length === 0) {
+    hints.push('Engine aktif; kirim seluruh log di bawah ke developer untuk analisa lanjut.')
+  }
+
+  const summary = hints.join(' ')
+  const reportText = [
+    '=== SNAP WITH FRIENDS — DSLR DIAGNOSTIC LOG ===',
+    `Waktu         : ${generatedAt}`,
+    `App Version   : ${app.getVersion()}`,
+    `OS            : ${process.platform} ${os.release()} (${os.arch()})`,
+    `Engine Path   : ${executablePath ?? 'TIDAK DITEMUKAN'} (${bundled ? 'Bundled' : 'System'})`,
+    `EDSDK.dll     : ${edsdkInfo}`,
+    `Base URL      : ${baseUrl}`,
+    `Diagnosa Awal : ${summary}`,
+    '',
+    '--- [1] HTTP API PROBE ---',
+    `GET /                      : HTTP ${rootRes.status} (${rootRes.ok ? 'OK' : 'FAIL'}, ${rootRes.text.length} bytes)`,
+    `GET list cameras           : ${summarizeBody(listCamRes)}`,
+    `GET camera.name            : ${summarizeBody(camNameRes)}`,
+    `GET camera                 : ${summarizeBody(camRes)}`,
+    `GET camera.isonumber       : ${summarizeBody(isoRes)}`,
+    `GET camera.battery         : ${summarizeBody(batteryRes)}`,
+    `GET lastcaptured           : ${summarizeBody(lastCapRes)}`,
+    `GET session.folder         : ${summarizeBody(folderRes)}`,
+    `GET /liveview.jpg          : ${lvBytes ? `${lvBytes.length} bytes (valid JPEG: ${isValidJpeg(lvBytes)})` : 'null / gagal'}`,
+    '',
+    '--- [2] WINDOWS USB / IMAGING DEVICES ---',
+    usbDevices,
+    '',
+    '--- [3] PROSES KAMERA AKTIF ---',
+    cameraProcesses,
+    '',
+    `--- [4] SETTINGS (${settingsXmlPath}) ---`,
+    settingsSummary,
+    '',
+    `--- [5] ENGINE LOG TAIL (${appLogPath}) ---`,
+    appLogTail,
+    '=== END OF LOG ==='
+  ].join('\n')
+
+  return {
+    generatedAt,
+    summary,
+    reportText,
+    appLogPath
   }
 }

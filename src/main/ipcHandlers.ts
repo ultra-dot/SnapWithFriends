@@ -38,6 +38,7 @@ import {
   captureDslrPhoto,
   fetchDslrLiveViewFrame,
   getDslrBridgeStatus,
+  getDslrDiagnostics,
   launchDslrBridgeApp,
   openDslrDownloadPage,
   startDslrLiveView,
@@ -451,6 +452,14 @@ export function registerIpcHandlers(
   })
 
   ipcMain.handle(
+    IPC_CHANNELS.CAMERA_DSLR_DIAGNOSTICS,
+    async (_event, baseUrl?: string) => {
+      const settings = await loadSettings()
+      return getDslrDiagnostics(baseUrl || settings.dslrBridge.baseUrl)
+    }
+  )
+
+  ipcMain.handle(
     IPC_CHANNELS.PAYMENT_VALIDATE_VOUCHER,
     async (
       _event,
@@ -748,6 +757,45 @@ export function registerIpcHandlers(
 
     const stamp = Date.now()
     const filename = `logo-${stamp}${ext}`
+    await fs.copyFile(src, path.join(brandingDir, filename))
+
+    return {
+      canceled: false,
+      file: filename,
+      url: toMediaUrl('branding', filename, stamp)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.BRANDING_PICK_QRIS, async () => {
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: 'Pilih Gambar QRIS (PNG / JPG / WebP)',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Gambar QRIS', extensions: ['png', 'jpg', 'jpeg', 'webp'] }
+      ]
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true }
+    }
+
+    const src = picked.filePaths[0]
+    const ext = path.extname(src).toLowerCase() || '.png'
+    const { brandingDir } = getAppPaths()
+    await fs.mkdir(brandingDir, { recursive: true })
+
+    const existing = await fs.readdir(brandingDir).catch(() => [])
+    for (const f of existing) {
+      if (f.startsWith('qris-')) {
+        await fs.rm(path.join(brandingDir, f), { force: true }).catch(() => {})
+      }
+    }
+
+    const stamp = Date.now()
+    const filename = `qris-${stamp}${ext}`
     await fs.copyFile(src, path.join(brandingDir, filename))
 
     return {

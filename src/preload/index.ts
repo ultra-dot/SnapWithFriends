@@ -107,6 +107,12 @@ export interface SwfApi {
     width?: number
     height?: number
   }>
+  getDslrDiagnostics: (baseUrl?: string) => Promise<{
+    generatedAt: string
+    summary: string
+    reportText: string
+    appLogPath: string
+  }>
 
   validateVoucher: (
     req: VoucherValidationRequest
@@ -178,6 +184,11 @@ export interface SwfApi {
     url?: string
   }>
   pickBrandingLogo: () => Promise<{
+    canceled: boolean
+    file?: string
+    url?: string
+  }>
+  pickBrandingQris: () => Promise<{
     canceled: boolean
     file?: string
     url?: string
@@ -261,6 +272,8 @@ const swfApi: SwfApi = {
     ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_CAPTURE, payload),
   testDslrCapture: () =>
     ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_TEST_CAPTURE),
+  getDslrDiagnostics: (baseUrl) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CAMERA_DSLR_DIAGNOSTICS, baseUrl),
 
   validateVoucher: (req) =>
     ipcRenderer.invoke(IPC_CHANNELS.PAYMENT_VALIDATE_VOUCHER, req),
@@ -305,6 +318,7 @@ const swfApi: SwfApi = {
   pickBrandingBackground: () =>
     ipcRenderer.invoke(IPC_CHANNELS.BRANDING_PICK_BACKGROUND),
   pickBrandingLogo: () => ipcRenderer.invoke(IPC_CHANNELS.BRANDING_PICK_LOGO),
+  pickBrandingQris: () => ipcRenderer.invoke(IPC_CHANNELS.BRANDING_PICK_QRIS),
 
   getPaths: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_PATHS),
   openFolder: (key) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_FOLDER, key),

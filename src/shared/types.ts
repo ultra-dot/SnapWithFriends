@@ -170,6 +170,14 @@ export interface PrinterCapabilitiesInfo {
   supportsColor: boolean
 }
 
+export interface QrisCropConfig {
+  /** Normalized pan offset (fraction of square frame width/height) */
+  panX: number
+  panY: number
+  /** Zoom multiplier in [1, 3.5] */
+  zoom: number
+}
+
 export interface BoothSettings {
   mode: OperationalMode
   operatorPin: string
@@ -182,6 +190,9 @@ export interface BoothSettings {
   maxAddOnCopies: number
   baseSessionPrice: number
   extraCopyPrice: number
+  customQrisFile: string | null
+  customQrisUrl: string | null
+  customQrisCrop: QrisCropConfig
   cameraAdapter: 'webcam' | 'dslr-bridge' | 'hotfolder'
   selectedCameraDeviceId: string | null
   hotFolderPath: string
@@ -246,6 +257,9 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
   maxAddOnCopies: 10,
   baseSessionPrice: 25000,
   extraCopyPrice: 10000,
+  customQrisFile: null,
+  customQrisUrl: null,
+  customQrisCrop: { panX: 0, panY: 0, zoom: 1 },
   cameraAdapter: 'webcam',
   selectedCameraDeviceId: null,
   hotFolderPath: '',

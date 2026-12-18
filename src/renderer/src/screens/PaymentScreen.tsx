@@ -4,8 +4,8 @@ import type {
   BoothSettings,
   VoucherValidationResult
 } from '../../../shared/types'
+import { QrisImage } from '../components/QrisImage'
 import { SwfLogo } from '../components/SwfLogo'
-import staticQrisImg from '../assets/payment/qris-static.png'
 
 interface PaymentScreenProps {
   settings: BoothSettings
@@ -325,14 +325,15 @@ export function PaymentScreen({
                   className="p-3 bg-white rounded-[10px] border shadow-sm flex items-center justify-center"
                   style={{
                     height: 'min(100%, 42vh)',
+                    aspectRatio: '1 / 1',
                     borderColor: 'rgba(18, 18, 18, 0.08)'
                   }}
                 >
-                  <img
-                    src={staticQrisImg}
+                  <QrisImage
+                    src={settings.customQrisUrl}
+                    crop={settings.customQrisCrop}
                     alt="QRIS Pembayaran Snap With Friends"
-                    draggable={false}
-                    className="h-full w-auto max-w-full object-contain block"
+                    className="w-full h-full rounded-[6px]"
                   />
                 </div>
               </div>

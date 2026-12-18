@@ -54,9 +54,18 @@ export async function loadSettings(): Promise<BoothSettings> {
       }
     }
 
+    const customQrisFile = parsed.customQrisFile ?? null
     cachedSettings = {
       ...DEFAULT_BOOTH_SETTINGS,
       ...parsed,
+      customQrisFile,
+      customQrisUrl: customQrisFile
+        ? toMediaUrl('branding', customQrisFile)
+        : null,
+      customQrisCrop: {
+        ...DEFAULT_BOOTH_SETTINGS.customQrisCrop,
+        ...(parsed.customQrisCrop ?? {})
+      },
       vouchers: migratedVouchers,
       cloudSync: {
         ...DEFAULT_BOOTH_SETTINGS.cloudSync,
@@ -80,9 +89,20 @@ export async function saveSettings(
   patch: Partial<BoothSettings>
 ): Promise<BoothSettings> {
   const current = cachedSettings ?? DEFAULT_BOOTH_SETTINGS
+  const nextCustomQrisFile =
+    patch.customQrisFile !== undefined
+      ? patch.customQrisFile
+      : current.customQrisFile
   const next: BoothSettings = {
     ...current,
     ...patch,
+    customQrisFile: nextCustomQrisFile,
+    customQrisUrl: nextCustomQrisFile
+      ? toMediaUrl('branding', nextCustomQrisFile)
+      : null,
+    customQrisCrop: patch.customQrisCrop
+      ? { ...current.customQrisCrop, ...patch.customQrisCrop }
+      : current.customQrisCrop,
     cloudSync: patch.cloudSync
       ? { ...current.cloudSync, ...patch.cloudSync }
       : current.cloudSync,

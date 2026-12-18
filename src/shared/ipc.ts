@@ -35,6 +35,7 @@ export const IPC_CHANNELS = {
   CAMERA_DSLR_LIVEVIEW_FRAME: 'swf:camera:dslr-liveview-frame',
   CAMERA_DSLR_CAPTURE: 'swf:camera:dslr-capture',
   CAMERA_DSLR_TEST_CAPTURE: 'swf:camera:dslr-test-capture',
+  CAMERA_DSLR_DIAGNOSTICS: 'swf:camera:dslr-diagnostics',
   CAMERA_DSLR_OPEN_DOWNLOAD: 'swf:camera:dslr-open-download',
 
   PAYMENT_VALIDATE_VOUCHER: 'swf:payment:validate-voucher',
@@ -66,6 +67,7 @@ export const IPC_CHANNELS = {
 
   BRANDING_PICK_BACKGROUND: 'swf:branding:pick-background',
   BRANDING_PICK_LOGO: 'swf:branding:pick-logo',
+  BRANDING_PICK_QRIS: 'swf:branding:pick-qris',
 
   APP_GET_PATHS: 'swf:app:get-paths',
   APP_OPEN_FOLDER: 'swf:app:open-folder',

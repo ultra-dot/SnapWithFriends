@@ -1,10 +1,12 @@
-import { useState } from 'react'
-import { Copy, Plus, Shuffle, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Copy, Move, Plus, RotateCcw, Shuffle, Trash2, Upload, ZoomIn } from 'lucide-react'
 import type {
   BoothSettings,
+  QrisCropConfig,
   VoucherItem,
   VoucherType
 } from '../../../shared/types'
+import { QrisImage } from './QrisImage'
 
 interface VoucherManagerSectionProps {
   settings: BoothSettings
@@ -56,6 +58,71 @@ export function VoucherManagerSection({
   const [extraPriceInput, setExtraPriceInput] = useState(
     String(settings.extraCopyPrice)
   )
+  const [uploadingQris, setUploadingQris] = useState(false)
+  const [qrisCrop, setQrisCrop] = useState<QrisCropConfig>(
+    () => settings.customQrisCrop ?? { panX: 0, panY: 0, zoom: 1 }
+  )
+  const qrisBoxRef = useRef<HTMLDivElement | null>(null)
+  const qrisDragRef = useRef<{
+    startX: number
+    startY: number
+    originPanX: number
+    originPanY: number
+    boxSize: number
+  } | null>(null)
+
+  useEffect(() => {
+    setQrisCrop(settings.customQrisCrop ?? { panX: 0, panY: 0, zoom: 1 })
+  }, [settings.customQrisCrop])
+
+  function clampQrisCrop(next: QrisCropConfig): QrisCropConfig {
+    const zoom = Math.max(1, Math.min(3.5, Math.round(next.zoom * 100) / 100))
+    const maxPan = 0.5 * zoom
+    const panX = Math.max(-maxPan, Math.min(maxPan, next.panX))
+    const panY = Math.max(-maxPan, Math.min(maxPan, next.panY))
+    return {
+      panX: Math.round(panX * 1000) / 1000,
+      panY: Math.round(panY * 1000) / 1000,
+      zoom
+    }
+  }
+
+  function handleQrisPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault()
+    const rect = qrisBoxRef.current?.getBoundingClientRect()
+    if (!rect || rect.width === 0) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    qrisDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originPanX: qrisCrop.panX,
+      originPanY: qrisCrop.panY,
+      boxSize: rect.width
+    }
+  }
+
+  function handleQrisPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const drag = qrisDragRef.current
+    if (!drag) return
+    const dx = (e.clientX - drag.startX) / drag.boxSize
+    const dy = (e.clientY - drag.startY) / drag.boxSize
+    setQrisCrop((prev) =>
+      clampQrisCrop({
+        ...prev,
+        panX: drag.originPanX + dx,
+        panY: drag.originPanY + dy
+      })
+    )
+  }
+
+  function handleQrisPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    if (!qrisDragRef.current) return
+    qrisDragRef.current = null
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    onUpdateSettings({ customQrisCrop: qrisCrop }).catch(() => {})
+  }
 
   const [createMode, setCreateMode] = useState<'manual' | 'batch'>('manual')
 
@@ -90,6 +157,26 @@ export function VoucherManagerSection({
     setBasePriceInput(String(base))
     setExtraPriceInput(String(extra))
     onNotify('Harga tersimpan')
+  }
+
+  async function handlePickQris() {
+    setUploadingQris(true)
+    try {
+      const picked = await window.swfApi.pickBrandingQris()
+      if (picked.canceled || !picked.file || !picked.url) return
+      const resetCrop = { panX: 0, panY: 0, zoom: 1 }
+      setQrisCrop(resetCrop)
+      await onUpdateSettings({
+        customQrisFile: picked.file,
+        customQrisUrl: picked.url,
+        customQrisCrop: resetCrop
+      })
+      onNotify('Gambar QRIS diperbarui')
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal memuat QRIS')
+    } finally {
+      setUploadingQris(false)
+    }
   }
 
   function resolveValue(): number {
@@ -254,6 +341,154 @@ export function VoucherManagerSection({
           </button>
         </div>
       </form>
+
+      {/* 1B. Gambar QRIS Statis + Drag & Zoom Crop */}
+      <div
+        className="rounded-[10px] border p-5 flex items-center gap-5"
+        style={{ background: cardBg, borderColor: 'var(--swf-border)' }}
+      >
+        {/* Interactive 1:1 QRIS Drag & Wheel Zoom Stage */}
+        <div
+          ref={qrisBoxRef}
+          onPointerDown={handleQrisPointerDown}
+          onPointerMove={handleQrisPointerMove}
+          onPointerUp={handleQrisPointerUp}
+          onPointerCancel={handleQrisPointerUp}
+          onWheel={(e) => {
+            e.preventDefault()
+            const delta = e.deltaY < 0 ? 0.12 : -0.12
+            const next = clampQrisCrop({
+              ...qrisCrop,
+              zoom: qrisCrop.zoom + delta
+            })
+            setQrisCrop(next)
+            onUpdateSettings({ customQrisCrop: next }).catch(() => {})
+          }}
+          className="relative w-[156px] h-[156px] rounded-[10px] border bg-white p-1.5 shrink-0 overflow-hidden cursor-grab active:cursor-grabbing touch-none"
+          style={{ borderColor: 'var(--swf-border)' }}
+          title="Drag untuk geser posisi QRIS, scroll untuk zoom"
+        >
+          <QrisImage
+            src={settings.customQrisUrl}
+            crop={qrisCrop}
+            className="w-full h-full rounded-[6px]"
+          />
+          <span
+            className="pointer-events-none absolute bottom-1.5 right-1.5 w-6 h-6 rounded-[6px] grid place-items-center bg-black/60 text-white"
+            aria-hidden="true"
+          >
+            <Move size={12} />
+          </span>
+        </div>
+
+        {/* Right Controls */}
+        <div className="flex-1 min-w-0 space-y-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">Gambar QRIS</div>
+              <div
+                className="text-xs mt-0.5 truncate"
+                style={{ color: 'var(--swf-muted)' }}
+              >
+                {settings.customQrisFile ? settings.customQrisFile : 'QRIS Default'}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={uploadingQris}
+                onClick={handlePickQris}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] text-xs font-semibold border-0 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: 'var(--swf-coral)',
+                  color: 'var(--swf-on-primary)'
+                }}
+              >
+                <Upload size={13} />
+                {uploadingQris ? 'Memuat...' : 'Ganti QRIS'}
+              </button>
+
+              {settings.customQrisFile && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const resetCrop = { panX: 0, panY: 0, zoom: 1 }
+                    setQrisCrop(resetCrop)
+                    await onUpdateSettings({
+                      customQrisFile: null,
+                      customQrisUrl: null,
+                      customQrisCrop: resetCrop
+                    })
+                    onNotify('QRIS dikembalikan ke default')
+                  }}
+                  className="w-8 h-8 rounded-[8px] border grid place-items-center cursor-pointer bg-transparent"
+                  style={{
+                    borderColor: 'var(--swf-border)',
+                    color: '#DC2626'
+                  }}
+                  title="Reset ke QRIS default"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Zoom Slider & Reset Position */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span
+                className="inline-flex items-center gap-1.5 font-medium"
+                style={{ color: 'var(--swf-muted)' }}
+              >
+                <ZoomIn size={13} />
+                Zoom ({qrisCrop.zoom.toFixed(2)}×)
+              </span>
+              <button
+                type="button"
+                disabled={
+                  qrisCrop.zoom === 1 &&
+                  qrisCrop.panX === 0 &&
+                  qrisCrop.panY === 0
+                }
+                onClick={async () => {
+                  const resetCrop = { panX: 0, panY: 0, zoom: 1 }
+                  setQrisCrop(resetCrop)
+                  await onUpdateSettings({ customQrisCrop: resetCrop })
+                  onNotify('Posisi QRIS direset')
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-transparent border-0 cursor-pointer disabled:opacity-35 p-0"
+                style={{ color: 'var(--swf-ink)' }}
+              >
+                <RotateCcw size={11} />
+                Reset Posisi
+              </button>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={3.5}
+              step={0.05}
+              value={qrisCrop.zoom}
+              onChange={(e) => {
+                const next = clampQrisCrop({
+                  ...qrisCrop,
+                  zoom: Number(e.target.value)
+                })
+                setQrisCrop(next)
+              }}
+              onPointerUp={() => {
+                onUpdateSettings({ customQrisCrop: qrisCrop }).catch(() => {})
+              }}
+              onKeyUp={() => {
+                onUpdateSettings({ customQrisCrop: qrisCrop }).catch(() => {})
+              }}
+              className="w-full accent-[var(--swf-coral)] cursor-pointer"
+            />
+          </div>
+        </div>
+      </div>
 
       {/* 2. Voucher Creator (Manual vs Batch Generator) */}
       <div

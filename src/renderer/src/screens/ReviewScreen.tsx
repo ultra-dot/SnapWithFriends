@@ -19,7 +19,7 @@ import type {
   SavedCapture,
   SlotEditConfig
 } from '../../../shared/types'
-import qrisStaticImg from '../assets/payment/qris-static.png'
+import { QrisImage } from '../components/QrisImage'
 import { SwfLogo } from '../components/SwfLogo'
 import { renderLivePhotoVideo } from '../utils/livePhotoRenderer'
 import { LIVE_FILTERS } from './CaptureScreen'
@@ -800,12 +800,12 @@ export function ReviewScreen({
                   +Rp{addOnAmount.toLocaleString('id-ID')}
                 </strong>
               </div>
-              <div className="bg-white p-2.5 rounded-[10px] shadow-sm">
-                <img
-                  src={qrisStaticImg}
+              <div className="bg-white p-2.5 rounded-[10px] shadow-sm w-[200px] h-[200px]">
+                <QrisImage
+                  src={settings.customQrisUrl}
+                  crop={settings.customQrisCrop}
                   alt="QRIS Tambahan Cetak"
-                  draggable={false}
-                  className="w-[180px] h-auto block"
+                  className="w-full h-full rounded-[6px]"
                 />
               </div>
             </div>

@@ -7,6 +7,7 @@ import {
   Cloud,
   Copy,
   Download,
+  FileText,
   FolderOpen,
   Image as ImageIcon,
   Images,
@@ -223,6 +224,14 @@ export function OperatorModal({
   )
   const [startingDslr, setStartingDslr] = useState(false)
   const [testingDslr, setTestingDslr] = useState(false)
+  const [dslrDiagOpen, setDslrDiagOpen] = useState(false)
+  const [loadingDslrDiag, setLoadingDslrDiag] = useState(false)
+  const [dslrDiag, setDslrDiag] = useState<{
+    generatedAt: string
+    summary: string
+    reportText: string
+    appLogPath: string
+  } | null>(null)
   const [printerCaps, setPrinterCaps] =
     useState<PrinterCapabilitiesInfo | null>(null)
   const [loadingPrinterCaps, setLoadingPrinterCaps] = useState(false)
@@ -1536,11 +1545,7 @@ export function OperatorModal({
                       )}
                       <button
                         type="button"
-                        disabled={
-                          testingDslr ||
-                          !dslrStatus?.webserverReachable ||
-                          dslrStatus.cameras.length === 0
-                        }
+                        disabled={testingDslr || !dslrStatus?.webserverReachable}
                         onClick={handleTestDslrCapture}
                         className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[8px] text-xs font-semibold border-0 cursor-pointer disabled:opacity-40"
                         style={{
@@ -1551,8 +1556,124 @@ export function OperatorModal({
                         <Camera size={13} />
                         {testingDslr ? 'Menjepret...' : 'Tes Jepret'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next = !dslrDiagOpen
+                          setDslrDiagOpen(next)
+                          if (next && !dslrDiag) {
+                            setLoadingDslrDiag(true)
+                            try {
+                              const report =
+                                await window.swfApi.getDslrDiagnostics(
+                                  dslrUrlDraft
+                                )
+                              setDslrDiag(report)
+                            } finally {
+                              setLoadingDslrDiag(false)
+                            }
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[8px] text-xs font-semibold border cursor-pointer"
+                        style={{
+                          background: dslrDiagOpen
+                            ? 'var(--swf-surface-subtle)'
+                            : 'transparent',
+                          borderColor: 'var(--swf-border)',
+                          color: 'var(--swf-ink)'
+                        }}
+                      >
+                        <FileText size={13} />
+                        Log
+                      </button>
                     </div>
                   </SettingRow>
+
+                  {dslrDiagOpen && (
+                    <div
+                      className="py-4 border-b space-y-2.5"
+                      style={{ borderColor: 'var(--swf-border)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-xs font-semibold">
+                          Log Diagnostik DSLR USB
+                        </strong>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={loadingDslrDiag}
+                            onClick={async () => {
+                              setLoadingDslrDiag(true)
+                              try {
+                                const report =
+                                  await window.swfApi.getDslrDiagnostics(
+                                    dslrUrlDraft
+                                  )
+                                setDslrDiag(report)
+                                notify('Log diagnostik diperbarui')
+                              } finally {
+                                setLoadingDslrDiag(false)
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] text-[11px] font-semibold border cursor-pointer disabled:opacity-50"
+                            style={{
+                              background: 'transparent',
+                              borderColor: 'var(--swf-border)',
+                              color: 'var(--swf-ink)'
+                            }}
+                          >
+                            <RefreshCw size={11} />
+                            {loadingDslrDiag ? 'Memuat...' : 'Muat Ulang'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!dslrDiag}
+                            onClick={() => {
+                              if (!dslrDiag) return
+                              navigator.clipboard
+                                ?.writeText(dslrDiag.reportText)
+                                .catch(() => {})
+                              notify('Log diagnostik disalin — siap paste ke WA')
+                            }}
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] text-[11px] font-semibold border-0 cursor-pointer disabled:opacity-40"
+                            style={{
+                              background: 'var(--swf-coral)',
+                              color: 'var(--swf-on-primary)'
+                            }}
+                          >
+                            <Copy size={11} />
+                            Salin Log
+                          </button>
+                        </div>
+                      </div>
+
+                      {dslrDiag && (
+                        <div
+                          className="rounded-[7px] border px-3 py-2 text-xs leading-relaxed"
+                          style={{
+                            background: isDark ? '#141415' : '#F8F8F6',
+                            borderColor: 'var(--swf-border)',
+                            color: 'var(--swf-ink)'
+                          }}
+                        >
+                          {dslrDiag.summary}
+                        </div>
+                      )}
+
+                      <pre
+                        className="m-0 rounded-[7px] border p-3 text-[11px] font-mono leading-relaxed overflow-auto max-h-[240px] whitespace-pre-wrap break-all select-text"
+                        style={{
+                          background: isDark ? '#111112' : '#F4F4F2',
+                          borderColor: 'var(--swf-border)',
+                          color: 'var(--swf-muted)'
+                        }}
+                      >
+                        {loadingDslrDiag
+                          ? 'Mengumpulkan status USB, proses kamera, API engine, dan app.log...'
+                          : (dslrDiag?.reportText ?? 'Belum ada data log.')}
+                      </pre>
+                    </div>
+                  )}
 
                   <SettingRow label="Shutter Fokus">
                     <SegmentedControl
