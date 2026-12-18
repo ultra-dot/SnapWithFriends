@@ -118,6 +118,26 @@ export interface CloudSyncStatus {
   lastTickAt: string | null
 }
 
+export type FontPresetId = 'modern' | 'editorial' | 'playful' | 'mono'
+export type BackgroundMode = 'default' | 'color' | 'image' | 'video'
+
+export interface CustomThemeConfig {
+  backgroundMode: BackgroundMode
+  backgroundColor: string
+  backgroundFile: string | null
+  backgroundUrl: string | null
+  backgroundScope: 'idle-only' | 'all-screens'
+  overlayOpacity: number
+  accentColor: string | null
+  textColor: string | null
+  fontPreset: FontPresetId
+  idleHeadline: string
+  idleCtaText: string
+  customLogoFile: string | null
+  customLogoUrl: string | null
+  showIdleShowcase: boolean
+}
+
 export interface BoothSettings {
   mode: OperationalMode
   operatorPin: string
@@ -146,6 +166,7 @@ export interface BoothSettings {
   disabledFrameIds: string[]
   activeEventId: string | null
   cloudSync: CloudSyncConfig
+  customTheme: CustomThemeConfig
 }
 
 export interface EventProfile {
@@ -251,6 +272,22 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
     localServerEnabled: true,
     localServerPort: 4000,
     defaultVenue: ''
+  },
+  customTheme: {
+    backgroundMode: 'default',
+    backgroundColor: '#EFEFED',
+    backgroundFile: null,
+    backgroundUrl: null,
+    backgroundScope: 'idle-only',
+    overlayOpacity: 0.25,
+    accentColor: null,
+    textColor: null,
+    fontPreset: 'modern',
+    idleHeadline: 'Yuk, foto!',
+    idleCtaText: 'Mulai Foto',
+    customLogoFile: null,
+    customLogoUrl: null,
+    showIdleShowcase: true
   }
 }
 
@@ -351,6 +388,7 @@ export interface SystemPathsInfo {
   mockPrintsDir: string
   framesDir: string
   eventsDir: string
+  brandingDir: string
 }
 
 export interface AnalyzedFrameUpload {

@@ -118,6 +118,36 @@ export function IdleScreen({
   }
 
   const [leftSrc, rightSrc] = SHOWCASE_PAIRS[pairIdx]
+  const customTheme = settings.customTheme
+  const headline = customTheme.idleHeadline.trim() || 'Yuk, foto!'
+  const ctaText = customTheme.idleCtaText.trim() || 'Mulai Foto'
+  const showShowcase = customTheme.showIdleShowcase
+
+  const heroBlock = (
+    <div className="flex flex-col items-center justify-center text-center px-6">
+      <h1
+        className="animate-stagger-in font-display font-bold m-0 mb-8 leading-[0.98] tracking-[-0.04em]"
+        style={{
+          fontSize: showShowcase
+            ? 'clamp(52px, 5.6vw, 84px)'
+            : 'clamp(60px, 6.8vw, 102px)',
+          '--delay': '120ms'
+        } as CSSProperties}
+      >
+        {headline}
+      </h1>
+
+      <button
+        type="button"
+        onClick={onStart}
+        className="animate-stagger-in swf-btn-primary swf-btn-sheen inline-flex items-center justify-center gap-4 px-10 h-[78px] text-[24px] border-0"
+        style={{ '--delay': '200ms' } as CSSProperties}
+      >
+        <Camera size={26} strokeWidth={2.2} />
+        <span>{ctaText}</span>
+      </button>
+    </div>
+  )
 
   return (
     <main className="kiosk-shell animate-screen-enter grid grid-rows-[auto_1fr] px-12 py-8">
@@ -129,7 +159,7 @@ export function IdleScreen({
         <SwfLogo
           brandName={settings.brandName}
           onClick={handleSecretLogoTap}
-          ariaLabel="Snap With Friends"
+          ariaLabel={settings.brandName}
         />
         {eventTitle && (
           <p
@@ -141,55 +171,42 @@ export function IdleScreen({
         )}
       </header>
 
-      {/* 3-column editorial stage */}
-      <section className="grid grid-cols-[1fr_auto_1fr] items-center gap-10 min-h-0">
-        {/* Left Real Finished Photostrip */}
-        <div
-          className="animate-stagger-in flex items-center justify-end pr-2 min-h-0 h-full"
-          style={{ '--delay': '80ms' } as CSSProperties}
-        >
-          <CrossfadeStrip
-            src={leftSrc}
-            alt="Hasil photostrip Snap With Friends"
-            floatClass="animate-strip-float"
-          />
-        </div>
-
-        {/* Center Hero */}
-        <div className="flex flex-col items-center justify-center text-center px-6">
-          <h1
-            className="animate-stagger-in font-display font-bold m-0 mb-8 leading-[0.96] tracking-[-0.045em]"
-            style={{
-              fontSize: 'clamp(52px, 5.6vw, 84px)',
-              '--delay': '120ms'
-            } as CSSProperties}
+      {showShowcase ? (
+        /* 3-column editorial stage */
+        <section className="grid grid-cols-[1fr_auto_1fr] items-center gap-10 min-h-0">
+          {/* Left Real Finished Photostrip */}
+          <div
+            className="animate-stagger-in flex items-center justify-end pr-2 min-h-0 h-full"
+            style={{ '--delay': '80ms' } as CSSProperties}
           >
-            Yuk, foto!
-          </h1>
+            <CrossfadeStrip
+              src={leftSrc}
+              alt="Hasil photostrip Snap With Friends"
+              floatClass="animate-strip-float"
+            />
+          </div>
 
-          <button
-            type="button"
-            onClick={onStart}
-            className="animate-stagger-in swf-btn-primary swf-btn-sheen inline-flex items-center justify-center gap-4 px-10 h-[78px] text-[24px] border-0"
-            style={{ '--delay': '200ms' } as CSSProperties}
+          {/* Center Hero */}
+          {heroBlock}
+
+          {/* Right Real Finished Photostrip */}
+          <div
+            className="animate-stagger-in flex items-center justify-start pl-2 min-h-0 h-full"
+            style={{ '--delay': '140ms' } as CSSProperties}
           >
-            <Camera size={26} strokeWidth={2.2} />
-            <span>Mulai Foto</span>
-          </button>
-        </div>
-
-        {/* Right Real Finished Photostrip */}
-        <div
-          className="animate-stagger-in flex items-center justify-start pl-2 min-h-0 h-full"
-          style={{ '--delay': '140ms' } as CSSProperties}
-        >
-          <CrossfadeStrip
-            src={rightSrc}
-            alt="Hasil photostrip Snap With Friends"
-            floatClass="animate-strip-float-alt"
-          />
-        </div>
-      </section>
+            <CrossfadeStrip
+              src={rightSrc}
+              alt="Hasil photostrip Snap With Friends"
+              floatClass="animate-strip-float-alt"
+            />
+          </div>
+        </section>
+      ) : (
+        /* Full-bleed centered hero (ideal for custom event photo / looping video) */
+        <section className="flex items-center justify-center min-h-0">
+          {heroBlock}
+        </section>
+      )}
     </main>
   )
 }

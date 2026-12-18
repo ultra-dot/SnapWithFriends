@@ -12,6 +12,7 @@ import {
   Lock,
   LogOut,
   Maximize2,
+  Palette,
   Pencil,
   Plus,
   Printer,
@@ -27,6 +28,7 @@ import type {
   SystemPathsInfo
 } from '../../../shared/types'
 import { WebcamAdapter, type CameraDevice } from '../adapters/cameraAdapter'
+import { AppearanceSection } from './AppearanceSection'
 import { CloudSyncSection } from './CloudSyncSection'
 import { FrameBuilderModal } from './FrameBuilderModal'
 import { LocalGallerySection } from './LocalGallerySection'
@@ -35,6 +37,7 @@ import { VoucherManagerSection } from './VoucherManagerSection'
 
 type TabId =
   | 'booth'
+  | 'appearance'
   | 'events'
   | 'pricing'
   | 'devices'
@@ -348,6 +351,7 @@ export function OperatorModal({
 
   const navItems: Array<{ id: TabId; label: string; icon: typeof Sliders }> = [
     { id: 'booth', label: 'Booth', icon: Sliders },
+    { id: 'appearance', label: 'Tampilan', icon: Palette },
     { id: 'events', label: 'Event Khusus', icon: Calendar },
     { id: 'pricing', label: 'Harga & Voucher', icon: Ticket },
     { id: 'devices', label: 'Perangkat', icon: Camera },
@@ -388,7 +392,7 @@ export function OperatorModal({
         </button>
 
         <div className="justify-self-center">
-          <SwfLogo brandName={settings.brandName} compact />
+          <SwfLogo brandName={settings.brandName} compact ignoreCustomLogo />
         </div>
 
         <div className="justify-self-end flex items-center gap-2">
@@ -721,6 +725,16 @@ export function OperatorModal({
               </SettingRow>
             </div>
           </div>
+        )}
+
+        {/* 1B. TAMPILAN & BRANDING */}
+        {activeTab === 'appearance' && (
+          <AppearanceSection
+            settings={settings}
+            cardBg={cardBg}
+            onUpdateSettings={onUpdateSettings}
+            notify={notify}
+          />
         )}
 
         {/* 2. EVENT KHUSUS */}

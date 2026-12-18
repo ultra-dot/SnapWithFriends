@@ -138,6 +138,18 @@ export interface SwfApi {
     rowCount?: number
   }>
 
+  pickBrandingBackground: () => Promise<{
+    canceled: boolean
+    mode?: 'image' | 'video'
+    file?: string
+    url?: string
+  }>
+  pickBrandingLogo: () => Promise<{
+    canceled: boolean
+    file?: string
+    url?: string
+  }>
+
   getPaths: () => Promise<SystemPathsInfo>
   openFolder: (
     key: 'sessions' | 'mock-prints' | 'frames' | 'events'
@@ -234,6 +246,10 @@ const swfApi: SwfApi = {
   cleanupLocalTemp: () => ipcRenderer.invoke(IPC_CHANNELS.GALLERY_CLEANUP_TEMP),
   exportLocalGalleryCsv: (eventFilter) =>
     ipcRenderer.invoke(IPC_CHANNELS.GALLERY_EXPORT_CSV, eventFilter),
+
+  pickBrandingBackground: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.BRANDING_PICK_BACKGROUND),
+  pickBrandingLogo: () => ipcRenderer.invoke(IPC_CHANNELS.BRANDING_PICK_LOGO),
 
   getPaths: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_PATHS),
   openFolder: (key) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_FOLDER, key),

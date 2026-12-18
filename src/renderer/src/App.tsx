@@ -13,12 +13,17 @@ import {
 import { stopAllActiveCameraStreams } from './adapters/cameraAdapter'
 import { OperatorModal } from './components/OperatorModal'
 import { PinModal } from './components/PinModal'
+import { BrandingProvider } from './components/SwfLogo'
 import { CaptureScreen } from './screens/CaptureScreen'
 import { FrameSelectionScreen } from './screens/FrameSelectionScreen'
 import { IdleScreen } from './screens/IdleScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PrintingScreen } from './screens/PrintingScreen'
 import { ReviewScreen } from './screens/ReviewScreen'
+import {
+  buildKioskThemeVars,
+  hasCustomBackgroundMedia
+} from './utils/customTheme'
 
 export function App() {
   const [settings, setSettings] = useState<BoothSettings>(DEFAULT_BOOTH_SETTINGS)
@@ -158,141 +163,219 @@ export function App() {
   }, [settings.mode, settings.defaultPrintCopies, activeEvent])
 
   const themeClass = settings.themePreset === 'dark' ? 'swf-theme-dark' : ''
+  const customTheme = settings.customTheme ?? DEFAULT_BOOTH_SETTINGS.customTheme
+  const isCustomBgActive =
+    hasCustomBackgroundMedia(customTheme) &&
+    (customTheme.backgroundScope === 'all-screens' || screen === 'idle')
+
+  const { style: kioskThemeStyle, preferWhiteLogo } = useMemo(
+    () =>
+      buildKioskThemeVars(customTheme, settings.themePreset, isCustomBgActive),
+    [customTheme, settings.themePreset, isCustomBgActive]
+  )
+
+  const brandingContextValue = useMemo(
+    () => ({
+      customLogoUrl: customTheme.customLogoUrl,
+      preferWhiteLogo
+    }),
+    [customTheme.customLogoUrl, preferWhiteLogo]
+  )
 
   return (
     <div className={themeClass}>
-      {screen === 'idle' && (
-        <IdleScreen
-          settings={settings}
-          frames={kioskFrames}
-          eventTitle={activeEvent?.showTitleOnIdle ? activeEvent.name : null}
-          onStart={startNewSession}
-          onOpenOperatorPin={() => setShowPinModal(true)}
-        />
-      )}
+      <BrandingProvider value={brandingContextValue}>
+        <div
+          className={isCustomBgActive ? 'swf-custom-bg' : ''}
+          style={kioskThemeStyle}
+        >
+          {/* Fixed Custom Background Layer (Solid Color / Image / Looping Video) */}
+          {isCustomBgActive && customTheme.backgroundMode === 'color' && (
+            <div
+              className="fixed inset-0 z-0 pointer-events-none"
+              style={{ background: customTheme.backgroundColor }}
+            />
+          )}
 
-      {screen === 'payment' && (
-        <PaymentScreen
-          settings={settings}
-          initialCopies={copies}
-          onBack={resetToIdle}
-          onApproved={(chosenCopies) => {
-            setCopies(chosenCopies)
-            setScreen('frame-select')
-          }}
-        />
-      )}
+          {isCustomBgActive &&
+            customTheme.backgroundMode === 'image' &&
+            customTheme.backgroundUrl && (
+              <>
+                <img
+                  src={customTheme.backgroundUrl}
+                  alt=""
+                  draggable={false}
+                  className="fixed inset-0 w-full h-full object-cover z-0 pointer-events-none select-none"
+                />
+                {customTheme.overlayOpacity > 0 && (
+                  <div
+                    className="fixed inset-0 z-0 pointer-events-none"
+                    style={{
+                      background: `rgba(0, 0, 0, ${customTheme.overlayOpacity})`
+                    }}
+                  />
+                )}
+              </>
+            )}
 
-      {screen === 'frame-select' && (
-        <FrameSelectionScreen
-          settings={settings}
-          frames={kioskFrames}
-          selectedFrameId={selectedFrame?.id ?? null}
-          copies={copies}
-          onBack={() =>
-            setScreen(settings.mode === 'self-service' ? 'payment' : 'idle')
-          }
-          onSelectFrame={(frame) => {
-            setSelectedFrame(frame)
-            setSlotEdits(null)
-            setRetakeShotIndex(null)
-            setScreen('capture')
-          }}
-        />
-      )}
+          {isCustomBgActive &&
+            customTheme.backgroundMode === 'video' &&
+            customTheme.backgroundUrl && (
+              <>
+                <video
+                  key={customTheme.backgroundUrl}
+                  src={customTheme.backgroundUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="fixed inset-0 w-full h-full object-cover z-0 pointer-events-none select-none"
+                />
+                {customTheme.overlayOpacity > 0 && (
+                  <div
+                    className="fixed inset-0 z-0 pointer-events-none"
+                    style={{
+                      background: `rgba(0, 0, 0, ${customTheme.overlayOpacity})`
+                    }}
+                  />
+                )}
+              </>
+            )}
 
-      {screen === 'capture' && selectedFrame && (
-        <CaptureScreen
-          settings={settings}
-          sessionId={sessionId}
-          eventId={sessionEventId}
-          frame={selectedFrame}
-          initialFilter={selectedFilter}
-          retakeShotIndex={retakeShotIndex}
-          existingCaptures={captures}
-          existingLiveClips={liveClips}
-          onBack={() => {
-            if (retakeShotIndex !== null) {
-              // Cancel selective retake without spending retake quota
-              setRetakeShotIndex(null)
-              setScreen('review')
-            } else if (skippedFrameSelect) {
-              resetToIdle()
-            } else {
-              setScreen('frame-select')
-            }
-          }}
-          onComplete={(takenShots, chosenFilter, takenClips) => {
-            setCaptures(takenShots)
-            setLiveClips(takenClips)
-            setSelectedFilter(chosenFilter)
-            if (retakeShotIndex !== null) {
-              const replacedIdx = retakeShotIndex
-              setRetakesUsed((r) => r + 1)
-              setRetakeShotIndex(null)
-              // Reset pan/zoom ONLY on slots showing the newly retaken photo
-              setSlotEdits((prev) =>
-                prev
-                  ? prev.map((e) =>
-                      e.photoIndex === replacedIdx
-                        ? { ...e, panX: 0, panY: 0, zoom: 1 }
-                        : e
-                    )
-                  : null
-              )
-            } else {
-              setSlotEdits(null)
-            }
-            setScreen('review')
-          }}
-        />
-      )}
+          {screen === 'idle' && (
+            <IdleScreen
+              settings={settings}
+              frames={kioskFrames}
+              eventTitle={activeEvent?.showTitleOnIdle ? activeEvent.name : null}
+              onStart={startNewSession}
+              onOpenOperatorPin={() => setShowPinModal(true)}
+            />
+          )}
 
-      {screen === 'review' && selectedFrame && (
-        <ReviewScreen
-          settings={settings}
-          sessionId={sessionId}
-          eventId={sessionEventId}
-          frame={selectedFrame}
-          captures={captures}
-          liveClips={liveClips}
-          initialFilter={selectedFilter}
-          initialSlotEdits={slotEdits}
-          copies={copies}
-          onChangeCopies={setCopies}
-          retakesUsed={retakesUsed}
-          onRetakeShot={(photoIdx, currentEdits, currentFilter) => {
-            setSlotEdits(currentEdits)
-            setSelectedFilter(currentFilter)
-            setRetakeShotIndex(photoIdx)
-            setScreen('capture')
-          }}
-          onConfirmPrint={(result, filter, finalEdits, savedLive) => {
-            setSlotEdits(finalEdits)
-            setCompositeResult(result)
-            setLiveVideo(savedLive ?? null)
-            setSelectedFilter(filter)
-            setScreen('printing')
-          }}
-        />
-      )}
+          {screen === 'payment' && (
+            <PaymentScreen
+              settings={settings}
+              initialCopies={copies}
+              onBack={resetToIdle}
+              onApproved={(chosenCopies) => {
+                setCopies(chosenCopies)
+                setScreen('frame-select')
+              }}
+            />
+          )}
 
-      {screen === 'printing' && selectedFrame && compositeResult && (
-        <PrintingScreen
-          settings={settings}
-          sessionId={sessionId}
-          eventId={sessionEventId}
-          eventName={sessionEventName}
-          qrUrl={qrUrl}
-          frame={selectedFrame}
-          compositeResult={compositeResult}
-          liveVideoPath={liveVideo?.filePath ?? null}
-          liveVideoUrl={liveVideo?.mediaUrl ?? null}
-          filter={selectedFilter}
-          copies={copies}
-          onDone={resetToIdle}
-        />
-      )}
+          {screen === 'frame-select' && (
+            <FrameSelectionScreen
+              settings={settings}
+              frames={kioskFrames}
+              selectedFrameId={selectedFrame?.id ?? null}
+              copies={copies}
+              onBack={() =>
+                setScreen(settings.mode === 'self-service' ? 'payment' : 'idle')
+              }
+              onSelectFrame={(frame) => {
+                setSelectedFrame(frame)
+                setSlotEdits(null)
+                setRetakeShotIndex(null)
+                setScreen('capture')
+              }}
+            />
+          )}
+
+          {screen === 'capture' && selectedFrame && (
+            <CaptureScreen
+              settings={settings}
+              sessionId={sessionId}
+              eventId={sessionEventId}
+              frame={selectedFrame}
+              initialFilter={selectedFilter}
+              retakeShotIndex={retakeShotIndex}
+              existingCaptures={captures}
+              existingLiveClips={liveClips}
+              onBack={() => {
+                if (retakeShotIndex !== null) {
+                  // Cancel selective retake without spending retake quota
+                  setRetakeShotIndex(null)
+                  setScreen('review')
+                } else if (skippedFrameSelect) {
+                  resetToIdle()
+                } else {
+                  setScreen('frame-select')
+                }
+              }}
+              onComplete={(takenShots, chosenFilter, takenClips) => {
+                setCaptures(takenShots)
+                setLiveClips(takenClips)
+                setSelectedFilter(chosenFilter)
+                if (retakeShotIndex !== null) {
+                  const replacedIdx = retakeShotIndex
+                  setRetakesUsed((r) => r + 1)
+                  setRetakeShotIndex(null)
+                  // Reset pan/zoom ONLY on slots showing the newly retaken photo
+                  setSlotEdits((prev) =>
+                    prev
+                      ? prev.map((e) =>
+                          e.photoIndex === replacedIdx
+                            ? { ...e, panX: 0, panY: 0, zoom: 1 }
+                            : e
+                        )
+                      : null
+                  )
+                } else {
+                  setSlotEdits(null)
+                }
+                setScreen('review')
+              }}
+            />
+          )}
+
+          {screen === 'review' && selectedFrame && (
+            <ReviewScreen
+              settings={settings}
+              sessionId={sessionId}
+              eventId={sessionEventId}
+              frame={selectedFrame}
+              captures={captures}
+              liveClips={liveClips}
+              initialFilter={selectedFilter}
+              initialSlotEdits={slotEdits}
+              copies={copies}
+              onChangeCopies={setCopies}
+              retakesUsed={retakesUsed}
+              onRetakeShot={(photoIdx, currentEdits, currentFilter) => {
+                setSlotEdits(currentEdits)
+                setSelectedFilter(currentFilter)
+                setRetakeShotIndex(photoIdx)
+                setScreen('capture')
+              }}
+              onConfirmPrint={(result, filter, finalEdits, savedLive) => {
+                setSlotEdits(finalEdits)
+                setCompositeResult(result)
+                setLiveVideo(savedLive ?? null)
+                setSelectedFilter(filter)
+                setScreen('printing')
+              }}
+            />
+          )}
+
+          {screen === 'printing' && selectedFrame && compositeResult && (
+            <PrintingScreen
+              settings={settings}
+              sessionId={sessionId}
+              eventId={sessionEventId}
+              eventName={sessionEventName}
+              qrUrl={qrUrl}
+              frame={selectedFrame}
+              compositeResult={compositeResult}
+              liveVideoPath={liveVideo?.filePath ?? null}
+              liveVideoUrl={liveVideo?.mediaUrl ?? null}
+              filter={selectedFilter}
+              copies={copies}
+              onDone={resetToIdle}
+            />
+          )}
+        </div>
+      </BrandingProvider>
 
       {showPinModal && (
         <PinModal

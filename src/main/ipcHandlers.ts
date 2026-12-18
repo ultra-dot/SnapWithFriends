@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { customAlphabet } from 'nanoid'
 import QRCode from 'qrcode'
 import { IPC_CHANNELS } from '../shared/ipc'
@@ -555,6 +555,93 @@ export function registerIpcHandlers(
       return exportLocalGalleryCsv(getMainWindow(), eventFilter ?? 'all')
     }
   )
+
+  // Branding & Custom Theme Media Pickers (supports Images & MP4/WebM Video Loops)
+  ipcMain.handle(IPC_CHANNELS.BRANDING_PICK_BACKGROUND, async () => {
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: 'Pilih Background Gambar atau Video Loop (MP4 / WebM)',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: 'Gambar & Video Loop',
+          extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm', 'mov']
+        },
+        { name: 'Video Loop', extensions: ['mp4', 'webm', 'mov'] },
+        { name: 'Gambar', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
+      ]
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true }
+    }
+
+    const src = picked.filePaths[0]
+    const ext = path.extname(src).toLowerCase() || '.jpg'
+    const isVideo = ['.mp4', '.webm', '.mov'].includes(ext)
+    const { brandingDir } = getAppPaths()
+    await fs.mkdir(brandingDir, { recursive: true })
+
+    // Clean up older background files so brandingDir doesn't accumulate large videos
+    const existing = await fs.readdir(brandingDir).catch(() => [])
+    for (const f of existing) {
+      if (f.startsWith('bg-')) {
+        await fs.rm(path.join(brandingDir, f), { force: true }).catch(() => {})
+      }
+    }
+
+    const stamp = Date.now()
+    const filename = `bg-${stamp}${ext}`
+    await fs.copyFile(src, path.join(brandingDir, filename))
+
+    return {
+      canceled: false,
+      mode: isVideo ? ('video' as const) : ('image' as const),
+      file: filename,
+      url: toMediaUrl('branding', filename, stamp)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.BRANDING_PICK_LOGO, async () => {
+    const win = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: 'Pilih Logo Custom (PNG / SVG / WebP)',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Logo Gambar', extensions: ['png', 'svg', 'webp', 'jpg', 'jpeg'] }
+      ]
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true }
+    }
+
+    const src = picked.filePaths[0]
+    const ext = path.extname(src).toLowerCase() || '.png'
+    const { brandingDir } = getAppPaths()
+    await fs.mkdir(brandingDir, { recursive: true })
+
+    const existing = await fs.readdir(brandingDir).catch(() => [])
+    for (const f of existing) {
+      if (f.startsWith('logo-')) {
+        await fs.rm(path.join(brandingDir, f), { force: true }).catch(() => {})
+      }
+    }
+
+    const stamp = Date.now()
+    const filename = `logo-${stamp}${ext}`
+    await fs.copyFile(src, path.join(brandingDir, filename))
+
+    return {
+      canceled: false,
+      file: filename,
+      url: toMediaUrl('branding', filename, stamp)
+    }
+  })
 
   ipcMain.handle(IPC_CHANNELS.APP_GET_PATHS, async () => {
     return getAppPaths()

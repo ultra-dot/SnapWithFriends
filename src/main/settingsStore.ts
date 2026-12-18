@@ -5,8 +5,27 @@ import {
   type PrintLogEntry
 } from '../shared/types'
 import { getPrintLogsFilePath, getSettingsFilePath } from './paths'
+import { toMediaUrl } from './protocol'
 
 let cachedSettings: BoothSettings | null = null
+
+function hydrateCustomTheme(
+  rawTheme?: Partial<BoothSettings['customTheme']>
+): BoothSettings['customTheme'] {
+  const merged = {
+    ...DEFAULT_BOOTH_SETTINGS.customTheme,
+    ...(rawTheme ?? {})
+  }
+  return {
+    ...merged,
+    backgroundUrl: merged.backgroundFile
+      ? toMediaUrl('branding', merged.backgroundFile)
+      : null,
+    customLogoUrl: merged.customLogoFile
+      ? toMediaUrl('branding', merged.customLogoFile)
+      : null
+  }
+}
 
 export async function loadSettings(): Promise<BoothSettings> {
   if (cachedSettings) return cachedSettings
@@ -42,7 +61,8 @@ export async function loadSettings(): Promise<BoothSettings> {
       cloudSync: {
         ...DEFAULT_BOOTH_SETTINGS.cloudSync,
         ...(parsed.cloudSync ?? {})
-      }
+      },
+      customTheme: hydrateCustomTheme(parsed.customTheme)
     }
   } catch {
     cachedSettings = { ...DEFAULT_BOOTH_SETTINGS }
@@ -61,7 +81,10 @@ export async function saveSettings(
     ...patch,
     cloudSync: patch.cloudSync
       ? { ...current.cloudSync, ...patch.cloudSync }
-      : current.cloudSync
+      : current.cloudSync,
+    customTheme: patch.customTheme
+      ? hydrateCustomTheme({ ...current.customTheme, ...patch.customTheme })
+      : hydrateCustomTheme(current.customTheme)
   }
   cachedSettings = next
   await fs.writeFile(

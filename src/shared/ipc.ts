@@ -52,6 +52,9 @@ export const IPC_CHANNELS = {
   GALLERY_CLEANUP_TEMP: 'swf:gallery:cleanup-temp',
   GALLERY_EXPORT_CSV: 'swf:gallery:export-csv',
 
+  BRANDING_PICK_BACKGROUND: 'swf:branding:pick-background',
+  BRANDING_PICK_LOGO: 'swf:branding:pick-logo',
+
   APP_GET_PATHS: 'swf:app:get-paths',
   APP_OPEN_FOLDER: 'swf:app:open-folder',
   APP_TOGGLE_FULLSCREEN: 'swf:app:toggle-fullscreen',

@@ -11,7 +11,8 @@ const MIME_MAP: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.gif': 'image/gif',
   '.mp4': 'video/mp4',
-  '.webm': 'video/webm'
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime'
 }
 
 export function registerMediaScheme(): void {
@@ -30,7 +31,7 @@ export function registerMediaScheme(): void {
 }
 
 export function toMediaUrl(
-  category: 'frames' | 'sessions' | 'mock-prints' | 'events',
+  category: 'frames' | 'sessions' | 'mock-prints' | 'events' | 'branding',
   relativePath: string,
   cacheBust?: string | number
 ): string {
@@ -60,6 +61,8 @@ export function setupMediaProtocolHandler(): void {
         baseDir = paths.mockPrintsDir
       } else if (category === 'events') {
         baseDir = paths.eventsDir
+      } else if (category === 'branding') {
+        baseDir = paths.brandingDir
       } else {
         return new Response('Unknown media category', { status: 400 })
       }
@@ -75,14 +78,50 @@ export function setupMediaProtocolHandler(): void {
         return new Response('Forbidden', { status: 403 })
       }
 
-      const data = await fs.readFile(resolvedTarget)
       const ext = path.extname(resolvedTarget).toLowerCase()
       const contentType = MIME_MAP[ext] ?? 'application/octet-stream'
+      const stat = await fs.stat(resolvedTarget)
+      const totalSize = stat.size
 
+      // Support HTTP Range requests so MP4/WebM background videos & Live Photos seek/loop smoothly
+      const rangeHeader = request.headers.get('range')
+      if (rangeHeader && totalSize > 0) {
+        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/)
+        if (match) {
+          const start = match[1] ? Number.parseInt(match[1], 10) : 0
+          const end = match[2]
+            ? Math.min(totalSize - 1, Number.parseInt(match[2], 10))
+            : totalSize - 1
+          if (start <= end && start < totalSize) {
+            const chunkSize = end - start + 1
+            const fh = await fs.open(resolvedTarget, 'r')
+            try {
+              const buffer = Buffer.allocUnsafe(chunkSize)
+              await fh.read(buffer, 0, chunkSize, start)
+              return new Response(buffer, {
+                status: 206,
+                headers: {
+                  'Content-Type': contentType,
+                  'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+                  'Accept-Ranges': 'bytes',
+                  'Content-Length': String(chunkSize),
+                  'Cache-Control': 'no-store'
+                }
+              })
+            } finally {
+              await fh.close()
+            }
+          }
+        }
+      }
+
+      const data = await fs.readFile(resolvedTarget)
       return new Response(data, {
         status: 200,
         headers: {
           'Content-Type': contentType,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(totalSize),
           'Cache-Control': 'no-store'
         }
       })

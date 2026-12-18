@@ -15,13 +15,15 @@ export function getAppPaths(): SystemPathsInfo {
   const mockPrintsDir = path.join(userDataDir, 'mock-prints')
   const framesDir = path.join(userDataDir, 'frames')
   const eventsDir = path.join(userDataDir, 'events')
+  const brandingDir = path.join(userDataDir, 'branding')
 
   return {
     userDataDir,
     sessionsDir,
     mockPrintsDir,
     framesDir,
-    eventsDir
+    eventsDir,
+    brandingDir
   }
 }
 
@@ -63,7 +65,8 @@ export async function ensureAppDirectories(): Promise<SystemPathsInfo> {
     fs.mkdir(paths.sessionsDir, { recursive: true }),
     fs.mkdir(paths.mockPrintsDir, { recursive: true }),
     fs.mkdir(paths.framesDir, { recursive: true }),
-    fs.mkdir(paths.eventsDir, { recursive: true })
+    fs.mkdir(paths.eventsDir, { recursive: true }),
+    fs.mkdir(paths.brandingDir, { recursive: true })
   ])
 
   // Seed default frames into writable userData/frames on first launch
