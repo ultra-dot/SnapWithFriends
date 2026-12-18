@@ -4,7 +4,8 @@ import type {
   BoothSettings,
   CompositeResult,
   FilterId,
-  FrameTemplate
+  FrameTemplate,
+  GuestInfoData
 } from '../../../shared/types'
 import { QrCodeBox } from '../components/QrCodeBox'
 import { SwfLogo } from '../components/SwfLogo'
@@ -14,6 +15,7 @@ interface PrintingScreenProps {
   sessionId: string
   eventId?: string | null
   eventName?: string | null
+  guestInfo?: GuestInfoData | null
   qrUrl: string
   frame: FrameTemplate
   compositeResult: CompositeResult
@@ -29,6 +31,7 @@ export function PrintingScreen({
   sessionId,
   eventId,
   eventName,
+  guestInfo,
   qrUrl,
   frame,
   compositeResult,
@@ -69,7 +72,10 @@ export function PrintingScreen({
         mode: settings.mode,
         filter,
         eventId: eventId ?? null,
-        eventName: eventName ?? null
+        eventName: eventName ?? null,
+        guestName: guestInfo?.name || null,
+        guestEmail: guestInfo?.email || null,
+        guestWhatsapp: guestInfo?.whatsapp || null
       })
       .then((res) => {
         window.setTimeout(() => {

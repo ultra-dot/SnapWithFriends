@@ -112,6 +112,9 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
       stripPathHint: string | null
       printOutputHint: string | null
       rawPathsHint: string[]
+      guestName: string | null
+      guestEmail: string | null
+      guestWhatsapp: string | null
     }
   >()
 
@@ -131,7 +134,10 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
       uploadStatus: job.status,
       stripPathHint: job.stripPath || null,
       printOutputHint: null,
-      rawPathsHint: job.rawPhotoPaths
+      rawPathsHint: job.rawPhotoPaths,
+      guestName: null,
+      guestEmail: null,
+      guestWhatsapp: null
     })
   }
 
@@ -146,6 +152,9 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
       existing.printOutputHint = log.printOutputPath ?? existing.printOutputHint
       if (log.frameName) existing.frameName = log.frameName
       if (log.eventName) existing.eventName = log.eventName
+      if (log.guestName) existing.guestName = log.guestName
+      if (log.guestEmail) existing.guestEmail = log.guestEmail
+      if (log.guestWhatsapp) existing.guestWhatsapp = log.guestWhatsapp
     } else {
       map.set(key, {
         sessionId: log.sessionId,
@@ -165,7 +174,10 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
         uploadStatus: log.uploadStatus,
         stripPathHint: null,
         printOutputHint: log.printOutputPath ?? null,
-        rawPathsHint: []
+        rawPathsHint: [],
+        guestName: log.guestName ?? null,
+        guestEmail: log.guestEmail ?? null,
+        guestWhatsapp: log.guestWhatsapp ?? null
       })
     }
   }
@@ -277,7 +289,10 @@ export async function listLocalGallerySessions(): Promise<LocalGalleryOverview> 
       sessionDir,
       totalBytes,
       fileCount,
-      hasLocalFiles: Boolean(stripPath || printPath || disk.fileCount > 0)
+      hasLocalFiles: Boolean(stripPath || printPath || disk.fileCount > 0),
+      guestName: item.guestName,
+      guestEmail: item.guestEmail,
+      guestWhatsapp: item.guestWhatsapp
     })
   }
 
@@ -542,6 +557,9 @@ export async function exportLocalGalleryCsv(
     'Kode Sesi',
     'Waktu Cetak',
     'Event',
+    'Nama Tamu',
+    'Email',
+    'No. WhatsApp',
     'Frame',
     'Mode',
     'Filter',
@@ -558,6 +576,9 @@ export async function exportLocalGalleryCsv(
         s.sessionId,
         new Date(s.printedAt).toLocaleString('id-ID'),
         s.eventName,
+        s.guestName || '',
+        s.guestEmail || '',
+        s.guestWhatsapp || '',
         s.frameName,
         s.mode,
         s.filter,

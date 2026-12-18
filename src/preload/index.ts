@@ -196,6 +196,7 @@ export interface SwfApi {
 
   getPaths: () => Promise<SystemPathsInfo>
   copyText: (text: string) => Promise<boolean>
+  openExternalUrl: (url: string) => Promise<boolean>
   openFolder: (
     key: 'sessions' | 'mock-prints' | 'frames' | 'events'
   ) => Promise<boolean>
@@ -323,6 +324,8 @@ const swfApi: SwfApi = {
 
   getPaths: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_PATHS),
   copyText: (text) => ipcRenderer.invoke(IPC_CHANNELS.APP_COPY_TEXT, text),
+  openExternalUrl: (url) =>
+    ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url),
   openFolder: (key) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_FOLDER, key),
   toggleFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.APP_TOGGLE_FULLSCREEN),
   exitToDesktop: () => ipcRenderer.invoke(IPC_CHANNELS.APP_EXIT_TO_DESKTOP)

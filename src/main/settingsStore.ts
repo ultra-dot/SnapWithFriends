@@ -27,6 +27,49 @@ function hydrateCustomTheme(
   }
 }
 
+function hydrateGuestInfo(
+  raw?: Partial<BoothSettings['guestInfo']> & {
+    requireFields?: boolean
+    showName?: boolean
+    showEmail?: boolean
+    showWhatsapp?: boolean
+  }
+): BoothSettings['guestInfo'] {
+  if (!raw) return { ...DEFAULT_BOOTH_SETTINGS.guestInfo }
+  const legacyReq = raw.requireFields !== false
+  const resolveField = (
+    explicit: BoothSettings['guestInfo']['nameField'] | undefined,
+    legacyShow: boolean | undefined,
+    fallback: BoothSettings['guestInfo']['nameField']
+  ): BoothSettings['guestInfo']['nameField'] => {
+    if (explicit === 'hidden' || explicit === 'optional' || explicit === 'required') {
+      return explicit
+    }
+    if (typeof legacyShow === 'boolean') {
+      return legacyShow ? (legacyReq ? 'required' : 'optional') : 'hidden'
+    }
+    return fallback
+  }
+  return {
+    enabled: Boolean(raw.enabled),
+    nameField: resolveField(
+      raw.nameField,
+      raw.showName,
+      DEFAULT_BOOTH_SETTINGS.guestInfo.nameField
+    ),
+    emailField: resolveField(
+      raw.emailField,
+      raw.showEmail,
+      DEFAULT_BOOTH_SETTINGS.guestInfo.emailField
+    ),
+    whatsappField: resolveField(
+      raw.whatsappField,
+      raw.showWhatsapp,
+      DEFAULT_BOOTH_SETTINGS.guestInfo.whatsappField
+    )
+  }
+}
+
 export async function loadSettings(): Promise<BoothSettings> {
   if (cachedSettings) return cachedSettings
 
@@ -75,6 +118,7 @@ export async function loadSettings(): Promise<BoothSettings> {
         ...DEFAULT_BOOTH_SETTINGS.dslrBridge,
         ...(parsed.dslrBridge ?? {})
       },
+      guestInfo: hydrateGuestInfo(parsed.guestInfo),
       customTheme: hydrateCustomTheme(parsed.customTheme)
     }
   } catch {

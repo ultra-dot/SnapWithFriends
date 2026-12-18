@@ -219,7 +219,7 @@ export function CaptureScreen({
               }
 
               const now = performance.now()
-              if (now - lastRingPushAt >= 105) {
+              if (now - lastRingPushAt >= 70) {
                 lastRingPushAt = now
                 liveRecorder.pushFrame(
                   bitmap,
@@ -317,6 +317,22 @@ export function CaptureScreen({
 
       // Freeze the last ~1.5 seconds of live camera frames right at shutter time
       const frozenClip = liveRecorderRef.current?.snapshotClip() ?? []
+      if (
+        frozenClip.length === 0 &&
+        isDslrBridgeMode &&
+        dslrCanvasRef.current &&
+        dslrCanvasRef.current.width > 0 &&
+        dslrCanvasRef.current.height > 0
+      ) {
+        liveRecorderRef.current?.pushFrame(
+          dslrCanvasRef.current,
+          dslrCanvasRef.current.width,
+          dslrCanvasRef.current.height,
+          mirrorRef.current
+        )
+        const single = liveRecorderRef.current?.snapshotClip() ?? []
+        frozenClip.push(...single)
+      }
 
       let saved: SavedCapture
       if (isDslrBridgeMode) {

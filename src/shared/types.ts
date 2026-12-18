@@ -12,11 +12,27 @@ export type FilterId =
 
 export type ScreenId =
   | 'idle'
+  | 'guest-info'
   | 'payment'
   | 'frame-select'
   | 'capture'
   | 'review'
   | 'printing'
+
+export type GuestFieldMode = 'hidden' | 'optional' | 'required'
+
+export interface GuestInfoConfig {
+  enabled: boolean
+  nameField: GuestFieldMode
+  emailField: GuestFieldMode
+  whatsappField: GuestFieldMode
+}
+
+export interface GuestInfoData {
+  name: string
+  email: string
+  whatsapp: string
+}
 
 export interface FrameSlot {
   /** Which captured shot index (0-based) fills this slot. Allows 2-up 2x6 strips to reuse shots. */
@@ -199,6 +215,8 @@ export interface BoothSettings {
   dslrBridge: DslrBridgeConfig
   mirrorLiveView: boolean
   shutterSound: boolean
+  livePhotoAspect: '9:16' | '2:3'
+  guestInfo: GuestInfoConfig
   printerAdapter: 'mock' | 'windows-silent'
   selectedPrinterName: string
   printerTray: string
@@ -270,6 +288,13 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
   },
   mirrorLiveView: true,
   shutterSound: true,
+  livePhotoAspect: '9:16',
+  guestInfo: {
+    enabled: false,
+    nameField: 'required',
+    emailField: 'optional',
+    whatsappField: 'required'
+  },
   printerAdapter: 'mock',
   selectedPrinterName: 'Mock Local Printer',
   printerTray: '',
@@ -400,6 +425,9 @@ export interface PrintJobRequest {
   filter: FilterId
   eventId?: string | null
   eventName?: string | null
+  guestName?: string | null
+  guestEmail?: string | null
+  guestWhatsapp?: string | null
 }
 
 export interface PrintJobResult {
@@ -422,6 +450,9 @@ export interface PrintLogEntry {
   uploadStatus: 'pending' | 'uploaded' | 'failed' | 'deleted'
   eventId?: string | null
   eventName?: string | null
+  guestName?: string | null
+  guestEmail?: string | null
+  guestWhatsapp?: string | null
 }
 
 export interface VoucherValidationRequest {
@@ -447,6 +478,7 @@ export interface SystemPathsInfo {
   framesDir: string
   eventsDir: string
   brandingDir: string
+  appVersion?: string
 }
 
 export interface AnalyzedFrameUpload {
@@ -489,6 +521,9 @@ export interface LocalGallerySession {
   totalBytes: number
   fileCount: number
   hasLocalFiles: boolean
+  guestName?: string | null
+  guestEmail?: string | null
+  guestWhatsapp?: string | null
 }
 
 export interface LocalGalleryOverview {

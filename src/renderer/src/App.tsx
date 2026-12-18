@@ -6,6 +6,7 @@ import {
   type EventProfile,
   type FilterId,
   type FrameTemplate,
+  type GuestInfoData,
   type SavedCapture,
   type ScreenId,
   type SlotEditConfig
@@ -16,6 +17,7 @@ import { PinModal } from './components/PinModal'
 import { BrandingProvider } from './components/SwfLogo'
 import { CaptureScreen } from './screens/CaptureScreen'
 import { FrameSelectionScreen } from './screens/FrameSelectionScreen'
+import { GuestInfoScreen } from './screens/GuestInfoScreen'
 import { IdleScreen } from './screens/IdleScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PrintingScreen } from './screens/PrintingScreen'
@@ -55,6 +57,7 @@ export function App() {
   const [compositeResult, setCompositeResult] =
     useState<CompositeResult | null>(null)
   const [selectedFilter, setSelectedFilter] = useState<FilterId>('original')
+  const [guestInfo, setGuestInfo] = useState<GuestInfoData | null>(null)
 
   // Operator modals
   const [showPinModal, setShowPinModal] = useState(false)
@@ -120,8 +123,54 @@ export function App() {
     setRetakesUsed(0)
     setCompositeResult(null)
     setSelectedFilter('original')
+    setGuestInfo(null)
     setCopies(activeEvent?.defaultCopies ?? settings.defaultPrintCopies)
   }, [activeEvent?.defaultCopies, settings.defaultPrintCopies])
+
+  const shouldShowGuestInfo = Boolean(
+    settings.guestInfo?.enabled &&
+      (settings.guestInfo.nameField !== 'hidden' ||
+        settings.guestInfo.emailField !== 'hidden' ||
+        settings.guestInfo.whatsappField !== 'hidden')
+  )
+
+  const proceedAfterGuestInfo = useCallback(
+    (framesToUse: FrameTemplate[]) => {
+      const frameHasPrice = (f: FrameTemplate | null | undefined) =>
+        Boolean(f && typeof f.price === 'number' && f.price > 0)
+
+      const enabledFrames = framesToUse.filter((f) => f.enabled)
+      const anyCustomFramePrice = enabledFrames.some(frameHasPrice)
+
+      if (settings.mode === 'special-event' && activeEvent) {
+        setCopies(activeEvent.defaultCopies)
+        setFrameFirstFlow(true)
+        if (activeEvent.autoSkipSingleFrame && enabledFrames.length === 1) {
+          const singleFrame = enabledFrames[0]
+          setSelectedFrame(singleFrame)
+          setSkippedFrameSelect(true)
+          setScreen(frameHasPrice(singleFrame) ? 'payment' : 'capture')
+          return
+        }
+        setScreen('frame-select')
+        return
+      }
+
+      setCopies(settings.defaultPrintCopies)
+      if (settings.mode === 'event') {
+        setFrameFirstFlow(true)
+        setScreen('frame-select')
+      } else if (anyCustomFramePrice) {
+        // Self-service with per-frame pricing: choose frame first so QRIS matches frame price
+        setFrameFirstFlow(true)
+        setScreen('frame-select')
+      } else {
+        setFrameFirstFlow(false)
+        setScreen('payment')
+      }
+    },
+    [settings.mode, settings.defaultPrintCopies, activeEvent]
+  )
 
   const startNewSession = useCallback(async () => {
     const [created, freshKioskFrames] = await Promise.all([
@@ -141,41 +190,16 @@ export function App() {
     setRetakesUsed(0)
     setCompositeResult(null)
     setSelectedFilter('original')
+    setGuestInfo(null)
     setSkippedFrameSelect(false)
 
-    const frameHasPrice = (f: FrameTemplate | null | undefined) =>
-      Boolean(f && typeof f.price === 'number' && f.price > 0)
-
-    const enabledFrames = freshKioskFrames.filter((f) => f.enabled)
-    const anyCustomFramePrice = enabledFrames.some(frameHasPrice)
-
-    if (settings.mode === 'special-event' && activeEvent) {
-      setCopies(activeEvent.defaultCopies)
-      setFrameFirstFlow(true)
-      if (activeEvent.autoSkipSingleFrame && enabledFrames.length === 1) {
-        const singleFrame = enabledFrames[0]
-        setSelectedFrame(singleFrame)
-        setSkippedFrameSelect(true)
-        setScreen(frameHasPrice(singleFrame) ? 'payment' : 'capture')
-        return
-      }
-      setScreen('frame-select')
+    if (shouldShowGuestInfo) {
+      setScreen('guest-info')
       return
     }
 
-    setCopies(settings.defaultPrintCopies)
-    if (settings.mode === 'event') {
-      setFrameFirstFlow(true)
-      setScreen('frame-select')
-    } else if (anyCustomFramePrice) {
-      // Self-service with per-frame pricing: choose frame first so QRIS matches frame price
-      setFrameFirstFlow(true)
-      setScreen('frame-select')
-    } else {
-      setFrameFirstFlow(false)
-      setScreen('payment')
-    }
-  }, [settings.mode, settings.defaultPrintCopies, activeEvent])
+    proceedAfterGuestInfo(freshKioskFrames)
+  }, [shouldShowGuestInfo, proceedAfterGuestInfo])
 
   const themeClass = settings.themePreset === 'dark' ? 'swf-theme-dark' : ''
   const customTheme = settings.customTheme ?? DEFAULT_BOOTH_SETTINGS.customTheme
@@ -267,6 +291,19 @@ export function App() {
             />
           )}
 
+          {screen === 'guest-info' && (
+            <GuestInfoScreen
+              settings={settings}
+              config={settings.guestInfo ?? DEFAULT_BOOTH_SETTINGS.guestInfo}
+              initialData={guestInfo}
+              onBack={resetToIdle}
+              onContinue={(data) => {
+                setGuestInfo(data)
+                proceedAfterGuestInfo(kioskFrames)
+              }}
+            />
+          )}
+
           {screen === 'payment' && (
             <PaymentScreen
               settings={settings}
@@ -280,6 +317,8 @@ export function App() {
               onBack={() => {
                 if (frameFirstFlow && !skippedFrameSelect) {
                   setScreen('frame-select')
+                } else if (shouldShowGuestInfo) {
+                  setScreen('guest-info')
                 } else {
                   resetToIdle()
                 }
@@ -297,11 +336,15 @@ export function App() {
               frames={kioskFrames}
               selectedFrameId={selectedFrame?.id ?? null}
               copies={copies}
-              onBack={() =>
-                !frameFirstFlow && settings.mode === 'self-service'
-                  ? setScreen('payment')
-                  : resetToIdle()
-              }
+              onBack={() => {
+                if (!frameFirstFlow && settings.mode === 'self-service') {
+                  setScreen('payment')
+                } else if (shouldShowGuestInfo) {
+                  setScreen('guest-info')
+                } else {
+                  resetToIdle()
+                }
+              }}
               onSelectFrame={(frame) => {
                 setSelectedFrame(frame)
                 setSlotEdits(null)
@@ -336,7 +379,11 @@ export function App() {
                   setRetakeShotIndex(null)
                   setScreen('review')
                 } else if (skippedFrameSelect) {
-                  resetToIdle()
+                  if (shouldShowGuestInfo) {
+                    setScreen('guest-info')
+                  } else {
+                    resetToIdle()
+                  }
                 } else {
                   setScreen('frame-select')
                 }
@@ -402,6 +449,7 @@ export function App() {
               sessionId={sessionId}
               eventId={sessionEventId}
               eventName={sessionEventName}
+              guestInfo={guestInfo}
               qrUrl={qrUrl}
               frame={selectedFrame}
               compositeResult={compositeResult}

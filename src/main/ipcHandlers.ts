@@ -314,6 +314,9 @@ export function registerIpcHandlers(
         eventId?: string | null
       }
     ): Promise<{ filePath: string; mediaUrl: string }> => {
+      if (!payload.bytes || payload.bytes.byteLength < 1024) {
+        throw new Error('Video Live Photo kosong atau tidak valid')
+      }
       const dir = getSessionDir(payload.sessionId, payload.eventId)
       await fs.mkdir(dir, { recursive: true })
 
@@ -566,7 +569,10 @@ export function registerIpcHandlers(
         qrUrl,
         uploadStatus: 'pending',
         eventId: req.eventId ?? null,
-        eventName: req.eventName ?? null
+        eventName: req.eventName ?? null,
+        guestName: req.guestName?.trim() || null,
+        guestEmail: req.guestEmail?.trim() || null,
+        guestWhatsapp: req.guestWhatsapp?.trim() || null
       })
 
       // Kick off background cloud sync non-blockingly so QR stays instant
@@ -806,7 +812,10 @@ export function registerIpcHandlers(
   })
 
   ipcMain.handle(IPC_CHANNELS.APP_GET_PATHS, async () => {
-    return getAppPaths()
+    return {
+      ...getAppPaths(),
+      appVersion: app.getVersion()
+    }
   })
 
   ipcMain.handle(
@@ -828,6 +837,13 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.APP_COPY_TEXT, async (_event, text: string) => {
     clipboard.writeText(String(text ?? ''))
+    return true
+  })
+
+  ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_event, rawUrl: string) => {
+    const clean = String(rawUrl ?? '').trim()
+    if (!/^https:\/\//i.test(clean)) return false
+    await shell.openExternal(clean)
     return true
   })
 

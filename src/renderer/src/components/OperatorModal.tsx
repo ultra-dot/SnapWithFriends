@@ -7,6 +7,7 @@ import {
   Cloud,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   FolderOpen,
   Image as ImageIcon,
@@ -22,7 +23,8 @@ import {
   RefreshCw,
   Sliders,
   Ticket,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react'
 import type {
   BoothSettings,
@@ -261,6 +263,7 @@ export function OperatorModal({
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
     string | null
   >(null)
+  const [aboutOpen, setAboutOpen] = useState(false)
 
   const isDark = settings.themePreset === 'dark'
   const cardBg = isDark ? '#1E1E21' : '#FFFFFF'
@@ -612,6 +615,15 @@ export function OperatorModal({
             <LogOut size={14} />
             Keluar ke Desktop
           </button>
+
+          <button
+            type="button"
+            onClick={() => setAboutOpen(true)}
+            className="w-full text-left px-3 pt-2 pb-0.5 text-[11px] border-0 bg-transparent cursor-pointer opacity-55 hover:opacity-100 transition-opacity"
+            style={{ color: 'var(--swf-muted)' }}
+          >
+            v{paths?.appVersion || '1.1.4'} · Built by ultra-dot
+          </button>
         </div>
       </aside>
 
@@ -862,6 +874,17 @@ export function OperatorModal({
                 />
               </SettingRow>
 
+              <SettingRow label="Format Live Photo">
+                <SegmentedControl
+                  value={settings.livePhotoAspect ?? '9:16'}
+                  options={[
+                    { value: '9:16', label: '9:16 Story & Reels' },
+                    { value: '2:3', label: '2:3 Strip Asli' }
+                  ]}
+                  onChange={(v) => onUpdateSettings({ livePhotoAspect: v })}
+                />
+              </SettingRow>
+
               <SettingRow label="Tema layar">
                 <SegmentedControl
                   value={settings.themePreset}
@@ -872,6 +895,99 @@ export function OperatorModal({
                   onChange={(v) => onUpdateSettings({ themePreset: v })}
                 />
               </SettingRow>
+            </div>
+
+            {/* Guest Info / Lead Capture Card */}
+            <div
+              className="rounded-[10px] border px-5"
+              style={{ background: cardBg, borderColor: 'var(--swf-border)' }}
+            >
+              <SettingRow
+                label="Form Data Tamu"
+                hint="Tampilkan form input setelah tombol Mulai Foto"
+              >
+                <SegmentedControl
+                  value={settings.guestInfo?.enabled ? 'on' : 'off'}
+                  options={[
+                    { value: 'off', label: 'Mati' },
+                    { value: 'on', label: 'Aktif' }
+                  ]}
+                  onChange={(v) =>
+                    onUpdateSettings({
+                      guestInfo: {
+                        ...(settings.guestInfo ?? {
+                          enabled: false,
+                          nameField: 'required',
+                          emailField: 'optional',
+                          whatsappField: 'required'
+                        }),
+                        enabled: v === 'on'
+                      }
+                    })
+                  }
+                />
+              </SettingRow>
+
+              {settings.guestInfo?.enabled && (
+                <>
+                  <SettingRow label="Kolom Nama">
+                    <SegmentedControl
+                      value={settings.guestInfo.nameField ?? 'required'}
+                      options={[
+                        { value: 'hidden', label: 'Sembunyikan' },
+                        { value: 'optional', label: 'Opsional' },
+                        { value: 'required', label: 'Wajib' }
+                      ]}
+                      onChange={(v) =>
+                        onUpdateSettings({
+                          guestInfo: {
+                            ...settings.guestInfo,
+                            nameField: v
+                          }
+                        })
+                      }
+                    />
+                  </SettingRow>
+
+                  <SettingRow label="Kolom No. WhatsApp">
+                    <SegmentedControl
+                      value={settings.guestInfo.whatsappField ?? 'required'}
+                      options={[
+                        { value: 'hidden', label: 'Sembunyikan' },
+                        { value: 'optional', label: 'Opsional' },
+                        { value: 'required', label: 'Wajib' }
+                      ]}
+                      onChange={(v) =>
+                        onUpdateSettings({
+                          guestInfo: {
+                            ...settings.guestInfo,
+                            whatsappField: v
+                          }
+                        })
+                      }
+                    />
+                  </SettingRow>
+
+                  <SettingRow label="Kolom Email">
+                    <SegmentedControl
+                      value={settings.guestInfo.emailField ?? 'optional'}
+                      options={[
+                        { value: 'hidden', label: 'Sembunyikan' },
+                        { value: 'optional', label: 'Opsional' },
+                        { value: 'required', label: 'Wajib' }
+                      ]}
+                      onChange={(v) =>
+                        onUpdateSettings({
+                          guestInfo: {
+                            ...settings.guestInfo,
+                            emailField: v
+                          }
+                        })
+                      }
+                    />
+                  </SettingRow>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -2343,6 +2459,72 @@ export function OperatorModal({
           </div>
         )}
       </main>
+
+      {aboutOpen && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center p-6"
+          style={{
+            background: 'rgba(10, 10, 12, 0.62)',
+            backdropFilter: 'blur(6px)'
+          }}
+          onClick={() => setAboutOpen(false)}
+        >
+          <div
+            className="w-full max-w-[360px] rounded-[12px] border p-6 space-y-5 relative"
+            style={{
+              background: cardBg,
+              borderColor: 'var(--swf-border)',
+              color: 'var(--swf-ink)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setAboutOpen(false)}
+              aria-label="Tutup"
+              className="absolute top-4 right-4 w-7 h-7 rounded-[7px] grid place-items-center border-0 bg-transparent cursor-pointer"
+              style={{ color: 'var(--swf-muted)' }}
+            >
+              <X size={15} />
+            </button>
+
+            <div className="space-y-3">
+              <SwfLogo brandName="Snap With Friends" compact />
+              <div>
+                <div className="text-sm font-semibold">
+                  Snap With Friends
+                </div>
+                <div
+                  className="text-xs mt-0.5"
+                  style={{ color: 'var(--swf-muted)' }}
+                >
+                  Versi {paths?.appVersion || '1.1.4'} · Developed by ultra-dot
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                void window.swfApi.openExternalUrl(
+                  'https://github.com/ultra-dot/SnapWithFriends'
+                )
+              }
+              className="w-full inline-flex items-center justify-between h-10 px-3.5 rounded-[8px] border text-xs font-medium cursor-pointer"
+              style={{
+                background: 'transparent',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            >
+              <span className="font-mono truncate">
+                github.com/ultra-dot/SnapWithFriends
+              </span>
+              <ExternalLink size={13} className="shrink-0 ml-2 opacity-60" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {builderOpen && (
         <FrameBuilderModal

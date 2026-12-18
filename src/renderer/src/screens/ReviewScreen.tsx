@@ -256,7 +256,8 @@ export function ReviewScreen({
           slotEdits,
           liveClips,
           stillMediaUrls: captures.map((c) => c.mediaUrl),
-          cssFilter: activeFilterObj.cssFilter
+          cssFilter: activeFilterObj.cssFilter,
+          aspect: settings.livePhotoAspect ?? '9:16'
         })
           .then((rendered) =>
             window.swfApi.saveLiveVideo({

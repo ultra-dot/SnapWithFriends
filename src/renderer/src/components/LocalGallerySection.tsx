@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   FolderOpen,
+  MessageCircle,
   Printer,
   QrCode,
   RefreshCw,
@@ -35,6 +36,21 @@ function formatBytes(bytes: number): string {
   const mb = bytes / (1024 * 1024)
   if (mb < 0.1) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   return `${mb.toFixed(1)} MB`
+}
+
+function buildWhatsappUrl(session: LocalGallerySession): string | null {
+  const raw = (session.guestWhatsapp || '').replace(/[^\d]/g, '')
+  if (raw.length < 9) return null
+  const normalized = raw.startsWith('0')
+    ? `62${raw.slice(1)}`
+    : raw.startsWith('8')
+      ? `62${raw}`
+      : raw
+  const greeting = session.guestName
+    ? `Halo ${session.guestName}, `
+    : 'Halo, '
+  const text = `${greeting}berikut link foto sesi ${session.sessionId} kamu: ${session.qrUrl}`
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`
 }
 
 function formatStatusLabel(status: LocalGallerySession['uploadStatus']): string {
@@ -129,7 +145,10 @@ export function LocalGallerySection({
       return (
         s.sessionId.toLowerCase().includes(q) ||
         s.eventName.toLowerCase().includes(q) ||
-        s.frameName.toLowerCase().includes(q)
+        s.frameName.toLowerCase().includes(q) ||
+        (s.guestName?.toLowerCase().includes(q) ?? false) ||
+        (s.guestEmail?.toLowerCase().includes(q) ?? false) ||
+        (s.guestWhatsapp?.toLowerCase().includes(q) ?? false)
       )
     })
   }, [overview, search, eventFilter, syncFilter])
@@ -621,6 +640,23 @@ export function LocalGallerySection({
                       </span>
                     </div>
 
+                    {(session.guestName ||
+                      session.guestWhatsapp ||
+                      session.guestEmail) && (
+                      <div
+                        className="text-[11px] truncate"
+                        style={{ color: 'var(--swf-ink)' }}
+                      >
+                        {[
+                          session.guestName,
+                          session.guestWhatsapp,
+                          session.guestEmail
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
+
                     <div
                       className="text-[11px]"
                       style={{ color: 'var(--swf-muted)' }}
@@ -701,6 +737,28 @@ export function LocalGallerySection({
                   >
                     <QrCode size={13} />
                   </button>
+
+                  {buildWhatsappUrl(session) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = buildWhatsappUrl(session)
+                        if (url) {
+                          void window.swfApi.openExternalUrl(url)
+                        }
+                      }}
+                      title={`Kirim Link via WhatsApp (${session.guestWhatsapp})`}
+                      className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[7px] text-[11px] font-semibold border cursor-pointer"
+                      style={{
+                        background: 'transparent',
+                        borderColor: 'var(--swf-border)',
+                        color: '#16A34A'
+                      }}
+                    >
+                      <MessageCircle size={12} />
+                      WA
+                    </button>
+                  )}
 
                   <button
                     type="button"

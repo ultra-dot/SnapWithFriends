@@ -71,6 +71,7 @@ export const IPC_CHANNELS = {
 
   APP_GET_PATHS: 'swf:app:get-paths',
   APP_OPEN_FOLDER: 'swf:app:open-folder',
+  APP_OPEN_EXTERNAL: 'swf:app:open-external',
   APP_COPY_TEXT: 'swf:app:copy-text',
   APP_TOGGLE_FULLSCREEN: 'swf:app:toggle-fullscreen',
   APP_EXIT_TO_DESKTOP: 'swf:app:exit-to-desktop'

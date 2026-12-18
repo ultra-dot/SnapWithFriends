@@ -71,13 +71,15 @@ async function readJobFiles(
   if (job.liveVideoPath) {
     try {
       const buf = await fsp.readFile(job.liveVideoPath)
-      const isWebm = job.liveVideoPath.toLowerCase().endsWith('.webm')
-      liveVideo = {
-        id: 'live-video',
-        filename: isWebm ? 'live-photo.webm' : 'live-photo.mp4',
-        contentType: isWebm ? 'video/webm' : 'video/mp4',
-        filePath: job.liveVideoPath,
-        buffer: buf
+      if (buf.byteLength >= 1024) {
+        const isWebm = job.liveVideoPath.toLowerCase().endsWith('.webm')
+        liveVideo = {
+          id: 'live-video',
+          filename: isWebm ? 'live-photo.webm' : 'live-photo.mp4',
+          contentType: isWebm ? 'video/webm' : 'video/mp4',
+          filePath: job.liveVideoPath,
+          buffer: buf
+        }
       }
     } catch {
       liveVideo = null

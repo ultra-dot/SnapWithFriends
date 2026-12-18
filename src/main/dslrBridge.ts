@@ -611,6 +611,13 @@ export async function startDslrLiveView(
     `${baseUrl}/?CMD=LiveView_Start`,
     1200
   ).catch(() => {})
+  // Match digiCamControl WebServerModule.cs order: let LiveViewWnd finish opening
+  // before minimizing and switching to lightweight no-process live view streaming.
+  await new Promise((r) => setTimeout(r, 350))
+  await fetchTextWithTimeout(
+    `${baseUrl}/?CMD=LiveView_NoProcess`,
+    1000
+  ).catch(() => {})
   await fetchTextWithTimeout(
     `${baseUrl}/?CMD=All_Minimize`,
     1000
@@ -812,7 +819,24 @@ async function triggerAndDownloadRawDslr(options: {
     )
   }
 
-  fetchTextWithTimeout(`${baseUrl}/?CMD=LiveViewWnd_Show`, 1200).catch(() => {})
+  // Re-arm Live View cleanly so the next shot in the strip also streams frames
+  // (Canon bodies like EOS 1100D pause Live View after mirror shutter release).
+  void (async () => {
+    await fetchTextWithTimeout(`${baseUrl}/?CMD=LiveViewWnd_Show`, 1200).catch(
+      () => {}
+    )
+    await fetchTextWithTimeout(`${baseUrl}/?CMD=LiveView_Start`, 1200).catch(
+      () => {}
+    )
+    await new Promise((r) => setTimeout(r, 300))
+    await fetchTextWithTimeout(
+      `${baseUrl}/?CMD=LiveView_NoProcess`,
+      1000
+    ).catch(() => {})
+    await fetchTextWithTimeout(`${baseUrl}/?CMD=All_Minimize`, 1000).catch(
+      () => {}
+    )
+  })()
 
   return {
     buffer: rawBuffer,
