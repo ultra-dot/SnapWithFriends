@@ -153,7 +153,7 @@ export function CaptureScreen({
       let stopped = false
       setUsingFallback(false)
       setDslrHasFrame(false)
-      setDslrStatusMsg('Menghubungkan kamera DSLR...')
+      setDslrStatusMsg('Menghubungkan kamera...')
       setCameraReady(false)
 
       const runDslrLiveLoop = async () => {
@@ -167,9 +167,19 @@ export function CaptureScreen({
           return
         }
 
+        const status = await window.swfApi.getDslrStatus().catch(() => null)
+        if (stopped || cancelledRef.current) return
+
+        if (status && status.cameras.length === 0) {
+          setUsingFallback(true)
+          setDslrStatusMsg('Kamera belum terhubung')
+          setCameraReady(false)
+          return
+        }
+
         // Camera bridge is reachable — allow shutter immediately even if LV warms up
         setCameraReady(true)
-        setDslrStatusMsg(null)
+        setDslrStatusMsg('Menunggu Live View...')
 
         let lastRingPushAt = 0
         let consecutiveMisses = 0
@@ -229,9 +239,7 @@ export function CaptureScreen({
           } else {
             consecutiveMisses += 1
             if (consecutiveMisses === 12) {
-              setDslrStatusMsg(
-                'Menunggu Live View kamera (tombol foto tetap bisa ditekan)'
-              )
+              setDslrStatusMsg('Live View belum aktif')
             }
             await new Promise((r) => window.setTimeout(r, 180))
           }
@@ -625,24 +633,7 @@ export function CaptureScreen({
           <SwfLogo brandName={settings.brandName} compact />
         </div>
 
-        <div className="justify-self-end">
-          {isDslrBridgeMode && (
-            <span
-              className="text-xs font-medium"
-              style={{ color: 'var(--swf-muted)' }}
-            >
-              DSLR USB
-            </span>
-          )}
-          {isHotFolderMode && (
-            <span
-              className="text-xs font-medium"
-              style={{ color: 'var(--swf-muted)' }}
-            >
-              DSLR Hot-Folder
-            </span>
-          )}
-        </div>
+        <div />
       </header>
 
       {/* Left Panel: Timer (0 / 3 / 5) + Mirror + Live Filter Preview */}
@@ -776,7 +767,7 @@ export function CaptureScreen({
                 <div className="w-full h-full flex flex-col items-center justify-center text-white/85 bg-zinc-900 p-8 text-center gap-3">
                   <Camera size={42} className="opacity-60" />
                   <strong className="font-display text-lg max-w-md">
-                    {dslrStatusMsg || 'Menghubungkan DSLR...'}
+                    {dslrStatusMsg || 'Menghubungkan kamera...'}
                   </strong>
                   {usingFallback && (
                     <button

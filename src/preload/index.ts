@@ -14,6 +14,7 @@ import type {
   PrintJobRequest,
   PrintJobResult,
   PrintLogEntry,
+  PrinterCapabilitiesInfo,
   SaveFrameRequest,
   SavedCapture,
   SystemPathsInfo,
@@ -32,6 +33,11 @@ export interface SwfApi {
   listKioskFrames: () => Promise<FrameTemplate[]>
   pickAndAnalyzeFrame: () => Promise<AnalyzedFrameUpload>
   saveFrame: (req: SaveFrameRequest) => Promise<FrameTemplate>
+  setFramePrice: (payload: {
+    frameId: string
+    price: number | null
+    eventId?: string | null
+  }) => Promise<boolean>
   deleteFrame: (
     payload: string | { frameId: string; eventId?: string | null }
   ) => Promise<boolean>
@@ -119,6 +125,12 @@ export interface SwfApi {
       adapter: 'mock' | 'windows-silent'
     }>
   >
+  getPrinterCapabilities: (
+    printerName: string
+  ) => Promise<PrinterCapabilitiesInfo>
+  openPrinterPreferences: (
+    printerName: string
+  ) => Promise<{ ok: boolean; message: string }>
   printPhoto: (req: PrintJobRequest) => Promise<PrintJobResult>
   testPrint: () => Promise<PrintJobResult>
   getPrintLogs: () => Promise<PrintLogEntry[]>
@@ -191,6 +203,8 @@ const swfApi: SwfApi = {
   pickAndAnalyzeFrame: () =>
     ipcRenderer.invoke(IPC_CHANNELS.FRAMES_PICK_AND_ANALYZE),
   saveFrame: (req) => ipcRenderer.invoke(IPC_CHANNELS.FRAMES_SAVE, req),
+  setFramePrice: (payload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FRAMES_SET_PRICE, payload),
   deleteFrame: (payload) =>
     ipcRenderer.invoke(IPC_CHANNELS.FRAMES_DELETE, payload),
 
@@ -256,6 +270,10 @@ const swfApi: SwfApi = {
     ipcRenderer.invoke(IPC_CHANNELS.PAYMENT_GENERATE_MOCK_QRIS, payload),
 
   listPrinters: () => ipcRenderer.invoke(IPC_CHANNELS.PRINTER_LIST),
+  getPrinterCapabilities: (printerName) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRINTER_CAPABILITIES, printerName),
+  openPrinterPreferences: (printerName) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRINTER_OPEN_PREFERENCES, printerName),
   printPhoto: (req) => ipcRenderer.invoke(IPC_CHANNELS.PRINTER_PRINT, req),
   testPrint: () => ipcRenderer.invoke(IPC_CHANNELS.PRINTER_TEST_PRINT),
   getPrintLogs: () => ipcRenderer.invoke(IPC_CHANNELS.PRINTER_LOGS),

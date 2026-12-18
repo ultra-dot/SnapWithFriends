@@ -133,12 +133,22 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('before-quit', () => {
-  stopHotFolderWatch().catch(() => {})
-  shutdownDslrSidecar()
-  stopSyncWorker()
-  stopLocalGalleryServer().catch(() => {})
-  closeUploadQueueDb()
+let isQuitting = false
+
+app.on('before-quit', (event) => {
+  if (isQuitting) return
+  isQuitting = true
+  event.preventDefault()
+
+  Promise.allSettled([
+    stopHotFolderWatch(),
+    shutdownDslrSidecar(),
+    stopLocalGalleryServer()
+  ]).finally(() => {
+    stopSyncWorker()
+    closeUploadQueueDb()
+    app.exit(0)
+  })
 })
 
 app.on('window-all-closed', () => {

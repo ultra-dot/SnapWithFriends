@@ -355,6 +355,11 @@ export async function saveCustomFrame(
     ? `2×6 Strip • ${shotCount} Foto (×2)`
     : `${req.format === 'strip-2x6' ? '4R Strip' : '4R Grid'} • ${shotCount} Foto`
 
+  const normalizedPrice =
+    typeof req.price === 'number' && Number.isFinite(req.price) && req.price > 0
+      ? Math.round(req.price)
+      : null
+
   const metadata: FrameMetadata = {
     id: frameId,
     name: req.name.trim(),
@@ -366,7 +371,8 @@ export async function saveCustomFrame(
     badgeColor: 'coral',
     slots: finalSlots,
     overlayFile: 'overlay.png',
-    previewFile: 'preview.png'
+    previewFile: 'preview.png',
+    ...(normalizedPrice ? { price: normalizedPrice } : {})
   }
 
   await fs.writeFile(
@@ -397,6 +403,65 @@ export async function saveCustomFrame(
     previewUrl,
     enabled: true
   }
+}
+
+export async function updateFramePrice(options: {
+  frameId: string
+  price: number | null
+  eventId?: string | null
+}): Promise<boolean> {
+  const baseDir = options.eventId
+    ? getEventPaths(options.eventId).framesDir
+    : getAppPaths().framesDir
+
+  let metaPath: string | null = null
+  const directPath = path.join(
+    baseDir,
+    options.frameId.replace(/[^a-zA-Z0-9_-]/g, ''),
+    'frame.json'
+  )
+
+  try {
+    await fs.access(directPath)
+    metaPath = directPath
+  } catch {
+    // Fallback: scan directory to match meta.id
+    const entries = await fs.readdir(baseDir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const candidate = path.join(baseDir, entry.name, 'frame.json')
+      try {
+        const raw = await fs.readFile(candidate, 'utf-8')
+        const parsed = JSON.parse(raw) as FrameMetadata
+        if (parsed.id === options.frameId) {
+          metaPath = candidate
+          break
+        }
+      } catch {
+        // Ignore malformed
+      }
+    }
+  }
+
+  if (!metaPath) return false
+
+  const raw = await fs.readFile(metaPath, 'utf-8')
+  const meta = JSON.parse(raw) as FrameMetadata
+  const normalizedPrice =
+    typeof options.price === 'number' &&
+    Number.isFinite(options.price) &&
+    options.price > 0
+      ? Math.round(options.price)
+      : null
+
+  if (normalizedPrice) {
+    meta.price = normalizedPrice
+  } else {
+    delete meta.price
+  }
+
+  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf-8')
+  return true
 }
 
 export async function deleteCustomFrame(

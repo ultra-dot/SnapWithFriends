@@ -10,6 +10,8 @@ import staticQrisImg from '../assets/payment/qris-static.png'
 interface PaymentScreenProps {
   settings: BoothSettings
   initialCopies: number
+  overrideBasePrice?: number | null
+  selectedFrameName?: string | null
   onBack: () => void
   onApproved: (copies: number, paidVia: 'qris' | 'voucher') => void
 }
@@ -17,6 +19,8 @@ interface PaymentScreenProps {
 export function PaymentScreen({
   settings,
   initialCopies,
+  overrideBasePrice,
+  selectedFrameName,
   onBack,
   onApproved
 }: PaymentScreenProps) {
@@ -36,8 +40,13 @@ export function PaymentScreen({
   const [voucherError, setVoucherError] = useState('')
   const [voucherChecking, setVoucherChecking] = useState(false)
 
+  const effectiveBasePrice =
+    typeof overrideBasePrice === 'number' && overrideBasePrice > 0
+      ? overrideBasePrice
+      : settings.baseSessionPrice
+
   const subtotal =
-    settings.baseSessionPrice + Math.max(0, copies - 1) * settings.extraCopyPrice
+    effectiveBasePrice + Math.max(0, copies - 1) * settings.extraCopyPrice
   const discountAmount = appliedVoucher?.discountAmount ?? 0
   const finalTotal = Math.max(0, subtotal - discountAmount)
 
@@ -48,7 +57,7 @@ export function PaymentScreen({
 
     if (appliedVoucher?.valid) {
       const nextSubtotal =
-        settings.baseSessionPrice +
+        effectiveBasePrice +
         Math.max(0, count - 1) * settings.extraCopyPrice
       const recheck = await window.swfApi.validateVoucher({
         code: appliedVoucher.code,
@@ -142,12 +151,22 @@ export function PaymentScreen({
 
         {/* Left: Copy Count & Price Selector + Voucher CTA */}
         <section className="flex flex-col justify-center">
-          <h1
-            className="font-display font-semibold m-0 mb-8 leading-[1.02] tracking-[-0.03em]"
-            style={{ fontSize: 'clamp(34px, 3.8vw, 52px)' }}
-          >
-            Pilih jumlah cetak
-          </h1>
+          <div className="mb-8">
+            <h1
+              className="font-display font-semibold m-0 leading-[1.02] tracking-[-0.03em]"
+              style={{ fontSize: 'clamp(34px, 3.8vw, 52px)' }}
+            >
+              Pilih jumlah cetak
+            </h1>
+            {selectedFrameName && (
+              <p
+                className="text-sm font-medium m-0 mt-2"
+                style={{ color: 'var(--swf-muted)' }}
+              >
+                {selectedFrameName}
+              </p>
+            )}
+          </div>
 
           <div
             className="grid grid-cols-2 gap-4 mb-7"
@@ -157,7 +176,7 @@ export function PaymentScreen({
             {[1, 2, 3, 4].map((count) => {
               const selected = copies === count
               const itemPrice =
-                settings.baseSessionPrice +
+                effectiveBasePrice +
                 Math.max(0, count - 1) * settings.extraCopyPrice
               return (
                 <button

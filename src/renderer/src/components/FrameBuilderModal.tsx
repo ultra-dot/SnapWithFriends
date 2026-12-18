@@ -130,6 +130,11 @@ export function FrameBuilderModal({
   const canvasRef = useRef<HTMLDivElement | null>(null)
 
   const [name, setName] = useState(initialFrame?.name ?? '')
+  const [priceInput, setPriceInput] = useState(
+    initialFrame?.price && initialFrame.price > 0
+      ? String(initialFrame.price)
+      : ''
+  )
   const [format, setFormat] = useState<'strip-2x6' | 'grid-4r'>(
     initialFrame?.format ?? 'strip-2x6'
   )
@@ -556,13 +561,15 @@ export function FrameBuilderModal({
     setSaving(true)
     setError('')
     try {
+      const parsedPrice = Number.parseInt(priceInput.replace(/\D/g, ''), 10)
       const saved = await window.swfApi.saveFrame({
         id: initialFrame?.id,
         name: name.trim(),
         format,
         slots: slots.map(({ uid: _uid, ...rest }) => rest),
         sourceOverlayPath,
-        eventId: eventId ?? null
+        eventId: eventId ?? null,
+        price: Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : null
       })
       onSaved(saved)
     } catch (err) {
@@ -808,22 +815,45 @@ export function FrameBuilderModal({
           )}
         </div>
 
-        {/* 2. Frame Name */}
-        <label className="block space-y-1.5">
-          <span className="text-xs font-semibold block">Nama Frame</span>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Misal: Wedding Classic"
-            className="w-full h-10 px-3 rounded-[8px] border text-sm font-medium outline-none"
-            style={{
-              background: 'transparent',
-              borderColor: 'var(--swf-border)',
-              color: 'var(--swf-ink)'
-            }}
-          />
-        </label>
+        {/* 2. Frame Name & Optional Price */}
+        <div className="space-y-3">
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold block">Nama Frame</span>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Misal: Wedding Classic"
+              className="w-full h-10 px-3 rounded-[8px] border text-sm font-medium outline-none"
+              style={{
+                background: 'transparent',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold block">
+              Harga Frame (Rp · Opsional)
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={priceInput}
+              onChange={(e) =>
+                setPriceInput(e.target.value.replace(/\D/g, '').slice(0, 7))
+              }
+              placeholder="Kosongkan jika gratis"
+              className="w-full h-10 px-3 rounded-[8px] border text-sm font-medium outline-none"
+              style={{
+                background: 'transparent',
+                borderColor: 'var(--swf-border)',
+                color: 'var(--swf-ink)'
+              }}
+            />
+          </label>
+        </div>
 
         {/* 3. Strip Mode Toggle (Duplikat Kiri-Kanan vs Semua Unik) */}
         <div className="space-y-2">

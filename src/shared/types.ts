@@ -40,6 +40,8 @@ export interface FrameMetadata {
   slots: FrameSlot[]
   overlayFile: string
   previewFile?: string
+  /** Optional custom price in IDR. Null/0/undefined means free (in event mode) or booth default (in self-service). */
+  price?: number | null
 }
 
 export interface FrameTemplate extends FrameMetadata {
@@ -158,6 +160,16 @@ export interface DslrBridgeStatus {
   message: string
 }
 
+export type PrintQualityPreset = 'default' | 'draft' | 'normal' | 'high'
+
+export interface PrinterCapabilitiesInfo {
+  printerName: string
+  trays: string[]
+  paperSizes: string[]
+  resolutions: string[]
+  supportsColor: boolean
+}
+
 export interface BoothSettings {
   mode: OperationalMode
   operatorPin: string
@@ -178,6 +190,9 @@ export interface BoothSettings {
   shutterSound: boolean
   printerAdapter: 'mock' | 'windows-silent'
   selectedPrinterName: string
+  printerTray: string
+  printerQuality: PrintQualityPreset
+  printerPaperSize: string
   themePreset: 'light' | 'dark'
   brandName: string
   stripFooter: string
@@ -243,6 +258,9 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
   shutterSound: true,
   printerAdapter: 'mock',
   selectedPrinterName: 'Mock Local Printer',
+  printerTray: '',
+  printerQuality: 'default',
+  printerPaperSize: '',
   themePreset: 'light',
   brandName: 'Snap With Friends',
   stripFooter: 'swfriends.my.id',
@@ -433,6 +451,7 @@ export interface SaveFrameRequest {
   slots: FrameSlot[]
   sourceOverlayPath?: string
   eventId?: string | null
+  price?: number | null
 }
 
 export interface LocalGallerySession {

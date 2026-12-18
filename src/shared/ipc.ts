@@ -7,6 +7,7 @@ export const IPC_CHANNELS = {
   FRAMES_LIST_KIOSK: 'swf:frames:list-kiosk',
   FRAMES_PICK_AND_ANALYZE: 'swf:frames:pick-and-analyze',
   FRAMES_SAVE: 'swf:frames:save',
+  FRAMES_SET_PRICE: 'swf:frames:set-price',
   FRAMES_DELETE: 'swf:frames:delete',
 
   EVENTS_LIST: 'swf:events:list',
@@ -41,6 +42,8 @@ export const IPC_CHANNELS = {
   PAYMENT_GENERATE_MOCK_QRIS: 'swf:payment:generate-mock-qris',
 
   PRINTER_LIST: 'swf:printer:list',
+  PRINTER_CAPABILITIES: 'swf:printer:capabilities',
+  PRINTER_OPEN_PREFERENCES: 'swf:printer:open-preferences',
   PRINTER_PRINT: 'swf:printer:print',
   PRINTER_TEST_PRINT: 'swf:printer:test-print',
   PRINTER_LOGS: 'swf:printer:logs',

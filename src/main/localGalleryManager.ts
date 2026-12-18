@@ -365,7 +365,12 @@ export async function reprintLocalSession(
   const settings = await loadSettings()
   const adapter = createPrinterAdapter(
     settings.printerAdapter,
-    settings.selectedPrinterName
+    settings.selectedPrinterName,
+    {
+      tray: settings.printerTray,
+      quality: settings.printerQuality,
+      paperSize: settings.printerPaperSize
+    }
   )
 
   return adapter.print({

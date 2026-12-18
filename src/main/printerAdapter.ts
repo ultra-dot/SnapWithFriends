@@ -1,17 +1,32 @@
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { BrowserWindow } from 'electron'
-import type { PrintJobRequest, PrintJobResult } from '../shared/types'
+import type {
+  PrintJobRequest,
+  PrintJobResult,
+  PrintQualityPreset,
+  PrinterCapabilitiesInfo
+} from '../shared/types'
 import { getAppPaths, getBrandAssetPath, getEventPaths } from './paths'
+
+const execFileAsync = promisify(execFile)
 
 export interface PrinterDeviceInfo {
   name: string
   displayName: string
   isDefault: boolean
   adapter: 'mock' | 'windows-silent'
+}
+
+export interface WindowsPrinterOptions {
+  tray?: string
+  quality?: PrintQualityPreset
+  paperSize?: string
 }
 
 export interface PrinterAdapter {
@@ -86,9 +101,321 @@ export class MockPrinterAdapter implements PrinterAdapter {
 }
 
 /**
- * Prints a 300 DPI 4R (4x6 inch) image silently to a Windows Print Spooler device
- * using a hidden Electron BrowserWindow with exact borderless 4in x 6in CSS @page layout.
- * Zero print dialogs, zero Base64 IPC, zero external binary dependencies.
+ * Queries real hardware PaperSources (Trays — e.g. Rear Tray / Cassette on Canon G6070,
+ * Rear Paper Feed / PVC on Epson L8050), PaperSizes, and PrinterResolutions from the
+ * Windows Printer Driver using built-in .NET System.Drawing.Printing.
+ */
+export async function getPrinterCapabilities(
+  printerName: string
+): Promise<PrinterCapabilitiesInfo> {
+  const empty: PrinterCapabilitiesInfo = {
+    printerName,
+    trays: [],
+    paperSizes: [],
+    resolutions: [],
+    supportsColor: true
+  }
+
+  if (
+    process.platform !== 'win32' ||
+    !printerName ||
+    printerName === 'Mock Local Printer'
+  ) {
+    return empty
+  }
+
+  const psScript = `
+Add-Type -AssemblyName System.Drawing
+$ps = New-Object System.Drawing.Printing.PrinterSettings
+$ps.PrinterName = $env:SWF_PRINTER_NAME
+if (-not $ps.IsValid) {
+  Write-Output '{"trays":[],"paperSizes":[],"resolutions":[],"supportsColor":true}'
+  exit 0
+}
+$trays = @()
+foreach ($src in $ps.PaperSources) {
+  if ($src.SourceName -and ($trays -notcontains $src.SourceName)) {
+    $trays += $src.SourceName
+  }
+}
+$sizes = @()
+foreach ($sz in $ps.PaperSizes) {
+  if ($sz.PaperName -and ($sizes -notcontains $sz.PaperName)) {
+    $sizes += $sz.PaperName
+  }
+}
+$resList = @()
+foreach ($r in $ps.PrinterResolutions) {
+  $label = if ($r.X -gt 0 -and $r.Y -gt 0) { "$($r.Kind) ($($r.X)x$($r.Y) dpi)" } else { "$($r.Kind)" }
+  if ($label -and ($resList -notcontains $label)) {
+    $resList += $label
+  }
+}
+$obj = [PSCustomObject]@{
+  trays = $trays
+  paperSizes = $sizes
+  resolutions = $resList
+  supportsColor = [bool]$ps.SupportsColor
+}
+$obj | ConvertTo-Json -Compress -Depth 3
+`
+
+  try {
+    const encoded = Buffer.from(psScript, 'utf16le').toString('base64')
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+      {
+        timeout: 9000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          SWF_PRINTER_NAME: printerName
+        }
+      }
+    )
+
+    const trimmed = stdout.trim()
+    const jsonStart = trimmed.indexOf('{')
+    if (jsonStart < 0) return empty
+    const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+      trays?: string[] | string
+      paperSizes?: string[] | string
+      resolutions?: string[] | string
+      supportsColor?: boolean
+    }
+
+    const toArr = (v?: string[] | string): string[] =>
+      Array.isArray(v) ? v.filter(Boolean) : v ? [v] : []
+
+    return {
+      printerName,
+      trays: toArr(parsed.trays),
+      paperSizes: toArr(parsed.paperSizes),
+      resolutions: toArr(parsed.resolutions),
+      supportsColor: parsed.supportsColor !== false
+    }
+  } catch {
+    return empty
+  }
+}
+
+/**
+ * Opens the native vendor Printing Preferences dialog (Canon G6000 series Properties,
+ * Epson L3210 / L8050 Preferences, etc.) so operators can pick Photo Paper Plus Glossy II,
+ * Semi-gloss, Borderless Printing, and save permanently to the Windows printer DEVMODE.
+ */
+export async function openPrinterPreferences(
+  printerName: string
+): Promise<{ ok: boolean; message: string }> {
+  if (
+    process.platform !== 'win32' ||
+    !printerName ||
+    printerName === 'Mock Local Printer'
+  ) {
+    return {
+      ok: false,
+      message: 'Pilih printer Windows terlebih dahulu.'
+    }
+  }
+
+  try {
+    const child = spawn(
+      'rundll32.exe',
+      ['printui.dll,PrintUIEntry', '/e', '/n', printerName],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false
+      }
+    )
+    child.unref()
+    return {
+      ok: true,
+      message: `Membuka Printing Preferences untuk ${printerName}`
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuka Printing Preferences'
+    }
+  }
+}
+
+/**
+ * Prints a 300 DPI photo silently using native Windows GDI+ PrintDocument.
+ * Preserves vendor Printing Preferences (Media Type: Photo Paper Plus Glossy II / Semi-gloss,
+ * Borderless Printing, Color Profile) while applying explicit SWF Tray, Quality, and Paper Size.
+ */
+async function printImageNativeWindows4R(options: {
+  imagePath: string
+  printerName: string
+  copies: number
+  tray?: string
+  quality?: PrintQualityPreset
+  paperSize?: string
+}): Promise<{ success: boolean; reason?: string }> {
+  const safeCopies = Math.max(1, Math.min(25, Math.round(options.copies || 1)))
+
+  const psScript = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+
+$printerName = $env:SWF_PRINTER_NAME
+$imagePath = $env:SWF_IMAGE_PATH
+$trayName = $env:SWF_TRAY
+$qualityMode = $env:SWF_QUALITY
+$paperSizeName = $env:SWF_PAPER_SIZE
+$copies = [int]$env:SWF_COPIES
+
+$doc = New-Object System.Drawing.Printing.PrintDocument
+$doc.PrinterSettings.PrinterName = $printerName
+if (-not $doc.PrinterSettings.IsValid) {
+  throw "Printer '$printerName' tidak ditemukan atau offline."
+}
+$doc.PrinterSettings.Copies = [int16]$copies
+$doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+
+# Keep vendor Printing Preferences (Media Type, Borderless, ICC) intact and apply explicit overrides
+$doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+$doc.DefaultPageSettings.Landscape = $false
+$doc.OriginAtMargins = $false
+
+# 1. Explicit Tray / Paper Source override (e.g. Rear Tray vs Cassette on Canon G6070)
+if (-not [string]::IsNullOrWhiteSpace($trayName)) {
+  foreach ($src in $doc.PrinterSettings.PaperSources) {
+    if ($src.SourceName -ieq $trayName) {
+      $doc.DefaultPageSettings.PaperSource = $src
+      break
+    }
+  }
+}
+
+# 2. Paper Size: explicit choice or auto-match driver 4R (4"x6" / 10x15cm)
+$chosenPaper = $null
+if (-not [string]::IsNullOrWhiteSpace($paperSizeName)) {
+  foreach ($sz in $doc.PrinterSettings.PaperSizes) {
+    if ($sz.PaperName -ieq $paperSizeName) {
+      $chosenPaper = $sz
+      break
+    }
+  }
+} else {
+  # Auto-match existing driver 4x6 / 10x15 paper size (preferring 4x6/10x15/4R/borderless names)
+  foreach ($sz in $doc.PrinterSettings.PaperSizes) {
+    $is4x6 = ($sz.Width -ge 390 -and $sz.Width -le 410 -and $sz.Height -ge 590 -and $sz.Height -le 610)
+    if ($is4x6) {
+      if ($null -eq $chosenPaper) { $chosenPaper = $sz }
+      if ($sz.PaperName -match '4.?x.?6|10.?x.?15|4R|borderless') {
+        $chosenPaper = $sz
+        if ($sz.PaperName -match 'borderless') { break }
+      }
+    }
+  }
+}
+if ($null -ne $chosenPaper) {
+  $doc.DefaultPageSettings.PaperSize = $chosenPaper
+}
+
+# 3. Print Quality override (Default Driver / Draft / Normal / High)
+if ($qualityMode -and $qualityMode -ne 'default') {
+  $targetRes = $null
+  if ($qualityMode -eq 'high') {
+    foreach ($r in $doc.PrinterSettings.PrinterResolutions) {
+      if ($r.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::High) {
+        $targetRes = $r; break
+      }
+    }
+    if ($null -eq $targetRes) {
+      $bestX = 0
+      foreach ($r in $doc.PrinterSettings.PrinterResolutions) {
+        if ($r.X -gt $bestX) { $bestX = $r.X; $targetRes = $r }
+      }
+    }
+  } elseif ($qualityMode -eq 'normal') {
+    foreach ($r in $doc.PrinterSettings.PrinterResolutions) {
+      if ($r.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::Medium) {
+        $targetRes = $r; break
+      }
+    }
+  } elseif ($qualityMode -eq 'draft') {
+    foreach ($r in $doc.PrinterSettings.PrinterResolutions) {
+      if ($r.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::Draft) {
+        $targetRes = $r; break
+      }
+    }
+  }
+  if ($null -ne $targetRes) {
+    $doc.DefaultPageSettings.PrinterResolution = $targetRes
+  }
+}
+
+$img = [System.Drawing.Image]::FromFile($imagePath)
+try {
+  $doc.add_PrintPage({
+    param($sender, $e)
+    $g = $e.Graphics
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+
+    $bounds = $e.PageBounds
+    $scale = [Math]::Max($bounds.Width / $img.Width, $bounds.Height / $img.Height)
+    $drawW = $img.Width * $scale
+    $drawH = $img.Height * $scale
+    $drawX = $bounds.X + ($bounds.Width - $drawW) / 2.0
+    $drawY = $bounds.Y + ($bounds.Height - $drawH) / 2.0
+
+    $destRect = New-Object System.Drawing.RectangleF($drawX, $drawY, $drawW, $drawH)
+    $g.DrawImage($img, $destRect)
+    $e.HasMorePages = $false
+  })
+  $doc.Print()
+  Write-Output 'SWF_PRINT_OK'
+} finally {
+  $img.Dispose()
+  $doc.Dispose()
+}
+`
+
+  try {
+    const encoded = Buffer.from(psScript, 'utf16le').toString('base64')
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+      {
+        timeout: 30_000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          SWF_PRINTER_NAME: options.printerName,
+          SWF_IMAGE_PATH: options.imagePath,
+          SWF_TRAY: options.tray ?? '',
+          SWF_QUALITY: options.quality ?? 'default',
+          SWF_PAPER_SIZE: options.paperSize ?? '',
+          SWF_COPIES: String(safeCopies)
+        }
+      }
+    )
+
+    if (stdout.includes('SWF_PRINT_OK')) {
+      return { success: true }
+    }
+    return { success: false, reason: 'Windows PrintDocument tidak mengembalikan konfirmasi.' }
+  } catch (err) {
+    return {
+      success: false,
+      reason: err instanceof Error ? err.message : 'Gagal mencetak lewat Windows Spooler'
+    }
+  }
+}
+
+/**
+ * Fallback silent print via hidden Electron BrowserWindow.
  */
 async function printImageSilently4R(options: {
   imagePath: string
@@ -143,7 +470,6 @@ async function printImageSilently4R(options: {
   try {
     await printWin.loadFile(tempHtmlPath)
 
-    // Ensure the 300 DPI JPEG has completely decoded before issuing spool command
     await printWin.webContents.executeJavaScript(`
       new Promise((resolve) => {
         const img = document.getElementById('target');
@@ -169,7 +495,6 @@ async function printImageSilently4R(options: {
             deviceName: options.printerName || undefined,
             copies: safeCopies,
             margins: { marginType: 'none' },
-            // Exact 4" x 6" (4R = 101.6mm x 152.4mm) in microns
             pageSize: { width: 101600, height: 152400 }
           },
           (success, failureReason) => {
@@ -195,18 +520,39 @@ export class WindowsSilentPrinterAdapter implements PrinterAdapter {
   readonly id = 'windows-silent' as const
   private readonly archive = new MockPrinterAdapter()
 
-  constructor(private readonly printerName: string) {}
+  constructor(
+    private readonly printerName: string,
+    private readonly options: WindowsPrinterOptions = {}
+  ) {}
+
+  private async dispatchPrint(
+    imagePath: string,
+    copies: number
+  ): Promise<{ success: boolean; reason?: string }> {
+    if (process.platform === 'win32' && this.printerName) {
+      const nativeRes = await printImageNativeWindows4R({
+        imagePath,
+        printerName: this.printerName,
+        copies,
+        tray: this.options.tray,
+        quality: this.options.quality,
+        paperSize: this.options.paperSize
+      })
+      if (nativeRes.success) return nativeRes
+    }
+
+    return printImageSilently4R({
+      imagePath,
+      printerName: this.printerName,
+      copies
+    })
+  }
 
   async print(request: PrintJobRequest): Promise<PrintJobResult> {
-    // Always keep a local permanent print archive in prints/ or events/<id>/prints/
     const archived = await this.archive.print(request)
 
     try {
-      const spool = await printImageSilently4R({
-        imagePath: request.filePath,
-        printerName: this.printerName,
-        copies: request.copies
-      })
+      const spool = await this.dispatchPrint(request.filePath, request.copies)
 
       if (!spool.success) {
         return {
@@ -217,11 +563,12 @@ export class WindowsSilentPrinterAdapter implements PrinterAdapter {
         }
       }
 
+      const traySuffix = this.options.tray ? ` · ${this.options.tray}` : ''
       return {
         success: true,
         adapter: 'windows-silent',
         outputPath: archived.outputPath,
-        message: `Dikirim ke printer "${this.printerName || 'Default'}" (${request.copies} lembar 4R borderless)`
+        message: `Dikirim ke "${this.printerName || 'Default'}" (${request.copies} lembar 4R${traySuffix})`
       }
     } catch (err) {
       return {
@@ -244,11 +591,7 @@ export class WindowsSilentPrinterAdapter implements PrinterAdapter {
     }
 
     try {
-      const spool = await printImageSilently4R({
-        imagePath: generated.outputPath,
-        printerName: this.printerName,
-        copies: 1
-      })
+      const spool = await this.dispatchPrint(generated.outputPath, 1)
 
       return {
         success: spool.success,
@@ -302,10 +645,11 @@ export async function listAvailablePrinters(
 
 export function createPrinterAdapter(
   adapterType: 'mock' | 'windows-silent',
-  printerName: string
+  printerName: string,
+  options?: WindowsPrinterOptions
 ): PrinterAdapter {
   if (adapterType === 'windows-silent') {
-    return new WindowsSilentPrinterAdapter(printerName)
+    return new WindowsSilentPrinterAdapter(printerName, options)
   }
   return new MockPrinterAdapter()
 }

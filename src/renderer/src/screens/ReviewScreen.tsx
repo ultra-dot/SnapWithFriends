@@ -275,7 +275,9 @@ export function ReviewScreen({
     }
   }
 
-  const isSelfService = settings.mode === 'self-service'
+  const isSelfService =
+    settings.mode === 'self-service' ||
+    (typeof frame.price === 'number' && frame.price > 0)
   const baseCopies = Math.max(1, baseCopiesRef.current)
   const minAllowedCopies = isSelfService ? baseCopies : 1
   const maxAddOn = Math.max(0, settings.maxAddOnCopies ?? 10)

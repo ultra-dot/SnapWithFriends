@@ -40,6 +40,7 @@ export function App() {
   const [copies, setCopies] = useState(1)
   const [selectedFrame, setSelectedFrame] = useState<FrameTemplate | null>(null)
   const [skippedFrameSelect, setSkippedFrameSelect] = useState(false)
+  const [frameFirstFlow, setFrameFirstFlow] = useState(false)
   const [captures, setCaptures] = useState<SavedCapture[]>([])
   const [liveClips, setLiveClips] = useState<
     Array<HTMLCanvasElement[] | null>
@@ -110,6 +111,7 @@ export function App() {
     setQrUrl('')
     setSelectedFrame(null)
     setSkippedFrameSelect(false)
+    setFrameFirstFlow(false)
     setCaptures([])
     setLiveClips([])
     setLiveVideo(null)
@@ -141,13 +143,20 @@ export function App() {
     setSelectedFilter('original')
     setSkippedFrameSelect(false)
 
+    const frameHasPrice = (f: FrameTemplate | null | undefined) =>
+      Boolean(f && typeof f.price === 'number' && f.price > 0)
+
+    const enabledFrames = freshKioskFrames.filter((f) => f.enabled)
+    const anyCustomFramePrice = enabledFrames.some(frameHasPrice)
+
     if (settings.mode === 'special-event' && activeEvent) {
       setCopies(activeEvent.defaultCopies)
-      const enabledFrames = freshKioskFrames.filter((f) => f.enabled)
+      setFrameFirstFlow(true)
       if (activeEvent.autoSkipSingleFrame && enabledFrames.length === 1) {
-        setSelectedFrame(enabledFrames[0])
+        const singleFrame = enabledFrames[0]
+        setSelectedFrame(singleFrame)
         setSkippedFrameSelect(true)
-        setScreen('capture')
+        setScreen(frameHasPrice(singleFrame) ? 'payment' : 'capture')
         return
       }
       setScreen('frame-select')
@@ -156,8 +165,14 @@ export function App() {
 
     setCopies(settings.defaultPrintCopies)
     if (settings.mode === 'event') {
+      setFrameFirstFlow(true)
+      setScreen('frame-select')
+    } else if (anyCustomFramePrice) {
+      // Self-service with per-frame pricing: choose frame first so QRIS matches frame price
+      setFrameFirstFlow(true)
       setScreen('frame-select')
     } else {
+      setFrameFirstFlow(false)
       setScreen('payment')
     }
   }, [settings.mode, settings.defaultPrintCopies, activeEvent])
@@ -256,10 +271,22 @@ export function App() {
             <PaymentScreen
               settings={settings}
               initialCopies={copies}
-              onBack={resetToIdle}
+              overrideBasePrice={
+                frameFirstFlow ? (selectedFrame?.price ?? null) : null
+              }
+              selectedFrameName={
+                frameFirstFlow ? (selectedFrame?.name ?? null) : null
+              }
+              onBack={() => {
+                if (frameFirstFlow && !skippedFrameSelect) {
+                  setScreen('frame-select')
+                } else {
+                  resetToIdle()
+                }
+              }}
               onApproved={(chosenCopies) => {
                 setCopies(chosenCopies)
-                setScreen('frame-select')
+                setScreen(frameFirstFlow ? 'capture' : 'frame-select')
               }}
             />
           )}
@@ -271,13 +298,24 @@ export function App() {
               selectedFrameId={selectedFrame?.id ?? null}
               copies={copies}
               onBack={() =>
-                setScreen(settings.mode === 'self-service' ? 'payment' : 'idle')
+                !frameFirstFlow && settings.mode === 'self-service'
+                  ? setScreen('payment')
+                  : resetToIdle()
               }
               onSelectFrame={(frame) => {
                 setSelectedFrame(frame)
                 setSlotEdits(null)
                 setRetakeShotIndex(null)
-                setScreen('capture')
+                const isPaidFrame =
+                  typeof frame.price === 'number' && frame.price > 0
+                if (
+                  frameFirstFlow &&
+                  (isPaidFrame || settings.mode === 'self-service')
+                ) {
+                  setScreen('payment')
+                } else {
+                  setScreen('capture')
+                }
               }}
             />
           )}

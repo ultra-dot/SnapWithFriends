@@ -28,6 +28,8 @@ import type {
   DslrBridgeStatus,
   EventProfile,
   FrameTemplate,
+  PrintQualityPreset,
+  PrinterCapabilitiesInfo,
   SystemPathsInfo
 } from '../../../shared/types'
 import { WebcamAdapter, type CameraDevice } from '../adapters/cameraAdapter'
@@ -123,6 +125,79 @@ function SegmentedControl<T extends string | number>({
   )
 }
 
+function QuickFramePriceInput({
+  price,
+  onSave
+}: {
+  price?: number | null
+  onSave: (nextPrice: number | null) => Promise<void>
+}) {
+  const initialNum = typeof price === 'number' && price > 0 ? price : null
+  const [focused, setFocused] = useState(false)
+  const [draft, setDraft] = useState(initialNum ? String(initialNum) : '')
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(initialNum ? String(initialNum) : '')
+    }
+  }, [initialNum, focused])
+
+  async function commit() {
+    const parsed = Number.parseInt(draft.replace(/\D/g, ''), 10)
+    const nextPrice = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+    if (nextPrice !== initialNum) {
+      await onSave(nextPrice)
+    }
+  }
+
+  const displayValue = focused
+    ? draft
+    : draft
+      ? Number.parseInt(draft, 10).toLocaleString('id-ID')
+      : ''
+
+  return (
+    <label
+      className="mt-2 flex items-center gap-1 h-7 px-2 rounded-[6px] border transition-colors"
+      style={{
+        background: 'var(--swf-surface-subtle)',
+        borderColor: focused ? 'var(--swf-coral)' : 'var(--swf-border)'
+      }}
+    >
+      <span
+        className="text-[10px] font-semibold shrink-0"
+        style={{ color: 'var(--swf-muted)' }}
+      >
+        Rp
+      </span>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={displayValue}
+        placeholder="Gratis"
+        onFocus={() => setFocused(true)}
+        onChange={(e) =>
+          setDraft(e.target.value.replace(/\D/g, '').slice(0, 7))
+        }
+        onBlur={() => {
+          setFocused(false)
+          commit()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            ;(e.currentTarget as HTMLInputElement).blur()
+          } else if (e.key === 'Escape') {
+            setDraft(initialNum ? String(initialNum) : '')
+            ;(e.currentTarget as HTMLInputElement).blur()
+          }
+        }}
+        className="w-full min-w-0 bg-transparent border-0 outline-none text-[11px] font-semibold"
+        style={{ color: 'var(--swf-ink)' }}
+      />
+    </label>
+  )
+}
+
 export function OperatorModal({
   settings,
   frames,
@@ -148,6 +223,9 @@ export function OperatorModal({
   )
   const [startingDslr, setStartingDslr] = useState(false)
   const [testingDslr, setTestingDslr] = useState(false)
+  const [printerCaps, setPrinterCaps] =
+    useState<PrinterCapabilitiesInfo | null>(null)
+  const [loadingPrinterCaps, setLoadingPrinterCaps] = useState(false)
   const [toast, setToast] = useState('')
   const [testingPrint, setTestingPrint] = useState(false)
 
@@ -205,6 +283,33 @@ export function OperatorModal({
     refreshSelectedEventFrames(selectedEvent?.id ?? null)
   }, [selectedEvent?.id, refreshSelectedEventFrames])
 
+  const refreshPrinterCapabilities = useCallback(async (printerName: string, adapter: 'mock' | 'windows-silent') => {
+    if (adapter !== 'windows-silent' || !printerName || printerName === 'Mock Local Printer') {
+      setPrinterCaps(null)
+      return
+    }
+    setLoadingPrinterCaps(true)
+    try {
+      const caps = await window.swfApi.getPrinterCapabilities(printerName)
+      setPrinterCaps(caps)
+    } catch {
+      setPrinterCaps(null)
+    } finally {
+      setLoadingPrinterCaps(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    refreshPrinterCapabilities(
+      settings.selectedPrinterName,
+      settings.printerAdapter
+    )
+  }, [
+    settings.selectedPrinterName,
+    settings.printerAdapter,
+    refreshPrinterCapabilities
+  ])
+
   async function scanDevices(overrideDslrUrl?: string) {
     const camAdapter = new WebcamAdapter()
     const [camList, printerList, sysPaths, dslr] = await Promise.all([
@@ -217,6 +322,10 @@ export function OperatorModal({
     setPrinters(printerList)
     setPaths(sysPaths)
     setDslrStatus(dslr)
+    refreshPrinterCapabilities(
+      settings.selectedPrinterName,
+      settings.printerAdapter
+    )
   }
 
   useEffect(() => {
@@ -386,7 +495,7 @@ export function OperatorModal({
     { id: 'events', label: 'Event Khusus', icon: Calendar },
     { id: 'pricing', label: 'Harga & Voucher', icon: Ticket },
     { id: 'devices', label: 'Perangkat', icon: Camera },
-    { id: 'frames', label: 'Frame Reguler', icon: ImageIcon },
+    { id: 'frames', label: 'Frame', icon: ImageIcon },
     { id: 'cloud', label: 'Cloud & Galeri', icon: Cloud },
     { id: 'logs', label: 'Galeri Lokal', icon: Images },
     { id: 'security', label: 'Keamanan', icon: Lock }
@@ -1163,6 +1272,25 @@ export function OperatorModal({
                                     {frame.shotCount} Foto
                                     {isDup ? ' (×2 strip)' : ''}
                                   </span>
+                                  <QuickFramePriceInput
+                                    price={frame.price}
+                                    onSave={async (nextPrice) => {
+                                      await window.swfApi.setFramePrice({
+                                        frameId: frame.id,
+                                        price: nextPrice,
+                                        eventId: selectedEvent.id
+                                      })
+                                      await refreshSelectedEventFrames(
+                                        selectedEvent.id
+                                      )
+                                      await onRefreshAll()
+                                      notify(
+                                        nextPrice
+                                          ? `Harga ${frame.name}: Rp${nextPrice.toLocaleString('id-ID')}`
+                                          : `${frame.name}: Gratis`
+                                      )
+                                    }}
+                                  />
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -1561,7 +1689,7 @@ export function OperatorModal({
                 </SettingRow>
               )}
 
-              <SettingRow label="Printer" hint="Output 4R 1200×1800 px (Silent Print borderless)">
+              <SettingRow label="Printer">
                 <div className="flex items-center gap-2">
                   <select
                     value={settings.selectedPrinterName}
@@ -1571,7 +1699,9 @@ export function OperatorModal({
                       )
                       onUpdateSettings({
                         selectedPrinterName: e.target.value,
-                        printerAdapter: chosen?.adapter ?? 'mock'
+                        printerAdapter: chosen?.adapter ?? 'mock',
+                        printerTray: '',
+                        printerPaperSize: ''
                       })
                       notify('Printer dipilih')
                     }}
@@ -1603,6 +1733,113 @@ export function OperatorModal({
                   </button>
                 </div>
               </SettingRow>
+
+              {settings.printerAdapter === 'windows-silent' && (
+                <>
+                  <SettingRow label="Tray Kertas">
+                    <select
+                      value={settings.printerTray ?? ''}
+                      onChange={(e) => {
+                        onUpdateSettings({ printerTray: e.target.value })
+                        notify(
+                          e.target.value
+                            ? `Tray: ${e.target.value}`
+                            : 'Tray: Default Driver'
+                        )
+                      }}
+                      className="w-[260px] h-10 px-3 rounded-[8px] border text-xs font-medium outline-none"
+                      style={{
+                        background: isDark ? '#141415' : '#F8F8F6',
+                        borderColor: 'var(--swf-border)',
+                        color: 'var(--swf-ink)'
+                      }}
+                    >
+                      <option value="">
+                        {loadingPrinterCaps
+                          ? 'Memuat tray...'
+                          : 'Default Driver'}
+                      </option>
+                      {(printerCaps?.trays ?? []).map((tray) => (
+                        <option key={tray} value={tray}>
+                          {tray}
+                        </option>
+                      ))}
+                    </select>
+                  </SettingRow>
+
+                  <SettingRow label="Ukuran Kertas">
+                    <select
+                      value={settings.printerPaperSize ?? ''}
+                      onChange={(e) => {
+                        onUpdateSettings({ printerPaperSize: e.target.value })
+                        notify(
+                          e.target.value
+                            ? `Kertas: ${e.target.value}`
+                            : 'Kertas: Otomatis 4R'
+                        )
+                      }}
+                      className="w-[260px] h-10 px-3 rounded-[8px] border text-xs font-medium outline-none"
+                      style={{
+                        background: isDark ? '#141415' : '#F8F8F6',
+                        borderColor: 'var(--swf-border)',
+                        color: 'var(--swf-ink)'
+                      }}
+                    >
+                      <option value="">Otomatis 4R (4&quot;×6&quot;)</option>
+                      {(printerCaps?.paperSizes ?? []).map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}
+                        </option>
+                      ))}
+                    </select>
+                  </SettingRow>
+
+                  <SettingRow label="Kualitas Cetak">
+                    <SegmentedControl<PrintQualityPreset>
+                      value={settings.printerQuality ?? 'default'}
+                      onChange={(val) => {
+                        onUpdateSettings({ printerQuality: val })
+                        notify(
+                          val === 'high'
+                            ? 'Kualitas: High (Foto)'
+                            : val === 'normal'
+                              ? 'Kualitas: Normal'
+                              : 'Kualitas: Default Driver'
+                        )
+                      }}
+                      options={[
+                        { value: 'default', label: 'Default' },
+                        { value: 'normal', label: 'Normal' },
+                        { value: 'high', label: 'High (Foto)' }
+                      ]}
+                    />
+                  </SettingRow>
+
+                  <SettingRow
+                    label="Jenis Kertas & Borderless"
+                    hint="Photo Paper Plus Glossy II / Semi-gloss / Glossy"
+                  >
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await window.swfApi.openPrinterPreferences(
+                          settings.selectedPrinterName
+                        )
+                        notify(res.message)
+                      }}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[8px] text-xs font-semibold border cursor-pointer"
+                      style={{
+                        background: 'transparent',
+                        borderColor: 'var(--swf-border)',
+                        color: 'var(--swf-ink)'
+                      }}
+                    >
+                      <Sliders size={13} />
+                      Setting Driver
+                    </button>
+                  </SettingRow>
+                </>
+              )}
             </div>
 
             {paths && (
@@ -1711,12 +1948,12 @@ export function OperatorModal({
           </div>
         )}
 
-        {/* 5. REGULAR FRAMES */}
+        {/* 5. FRAMES */}
         {activeTab === 'frames' && (
           <div className="max-w-[820px] space-y-6">
             <div className="flex items-center justify-between">
               <h1 className="font-display text-2xl font-semibold m-0 tracking-tight">
-                Frame Reguler
+                Frame
               </h1>
               <div className="flex items-center gap-2">
                 <button
@@ -1805,6 +2042,23 @@ export function OperatorModal({
                       >
                         {frame.shotCount} Foto{isDuplicated ? ' (×2 strip)' : ''}
                       </span>
+
+                      <QuickFramePriceInput
+                        price={frame.price}
+                        onSave={async (nextPrice) => {
+                          await window.swfApi.setFramePrice({
+                            frameId: frame.id,
+                            price: nextPrice,
+                            eventId: null
+                          })
+                          await onRefreshAll()
+                          notify(
+                            nextPrice
+                              ? `Harga ${frame.name}: Rp${nextPrice.toLocaleString('id-ID')}`
+                              : `${frame.name}: Gratis`
+                          )
+                        }}
+                      />
 
                       <div className="mt-2 flex items-center gap-1.5">
                         <button

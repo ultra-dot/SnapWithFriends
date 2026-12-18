@@ -26,7 +26,8 @@ import {
 import {
   deleteCustomFrame,
   pickAndAnalyzeFrameFile,
-  saveCustomFrame
+  saveCustomFrame,
+  updateFramePrice
 } from './frameBuilder'
 import {
   listEventCustomFrames,
@@ -61,7 +62,9 @@ import { syncLocalGalleryServerWithSettings } from './localGalleryServer'
 import { getAppPaths, getEventPaths, getSessionDir } from './paths'
 import {
   createPrinterAdapter,
-  listAvailablePrinters
+  getPrinterCapabilities,
+  listAvailablePrinters,
+  openPrinterPreferences
 } from './printerAdapter'
 import { toMediaUrl } from './protocol'
 import {
@@ -162,6 +165,16 @@ export function registerIpcHandlers(
     IPC_CHANNELS.FRAMES_SAVE,
     async (_event, req: SaveFrameRequest) => {
       return saveCustomFrame(req)
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.FRAMES_SET_PRICE,
+    async (
+      _event,
+      payload: { frameId: string; price: number | null; eventId?: string | null }
+    ) => {
+      return updateFramePrice(payload)
     }
   )
 
@@ -480,12 +493,31 @@ export function registerIpcHandlers(
   })
 
   ipcMain.handle(
+    IPC_CHANNELS.PRINTER_CAPABILITIES,
+    async (_event, printerName: string) => {
+      return getPrinterCapabilities(printerName)
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.PRINTER_OPEN_PREFERENCES,
+    async (_event, printerName: string) => {
+      return openPrinterPreferences(printerName)
+    }
+  )
+
+  ipcMain.handle(
     IPC_CHANNELS.PRINTER_PRINT,
     async (_event, req: PrintJobRequest) => {
       const settings = await loadSettings()
       const adapter = createPrinterAdapter(
         settings.printerAdapter,
-        settings.selectedPrinterName
+        settings.selectedPrinterName,
+        {
+          tray: settings.printerTray,
+          quality: settings.printerQuality,
+          paperSize: settings.printerPaperSize
+        }
       )
       const result = await adapter.print(req)
 
@@ -539,7 +571,12 @@ export function registerIpcHandlers(
     const settings = await loadSettings()
     const adapter = createPrinterAdapter(
       settings.printerAdapter,
-      settings.selectedPrinterName
+      settings.selectedPrinterName,
+      {
+        tray: settings.printerTray,
+        quality: settings.printerQuality,
+        paperSize: settings.printerPaperSize
+      }
     )
     return adapter.testPrint()
   })
@@ -750,6 +787,6 @@ export function registerIpcHandlers(
   })
 
   ipcMain.handle(IPC_CHANNELS.APP_EXIT_TO_DESKTOP, async () => {
-    app.exit(0)
+    app.quit()
   })
 }

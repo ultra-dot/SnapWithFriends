@@ -185,22 +185,34 @@ export function FrameSelectionScreen({
                   </div>
                 </div>
 
-                {/* Clean caption neatly below template */}
-                <div className="mt-3.5 shrink-0 flex items-baseline gap-2.5">
-                  <strong
-                    className="font-display text-lg leading-tight"
-                    style={{
-                      color: isSelected ? 'var(--swf-coral)' : 'var(--swf-ink)'
-                    }}
-                  >
-                    {frame.name}
-                  </strong>
-                  <span
-                    className="text-xs font-medium"
-                    style={{ color: 'var(--swf-muted)' }}
-                  >
-                    {frame.shotCount} Foto
-                  </span>
+                {/* Clean caption neatly below template (price shown ONLY when frame.price > 0) */}
+                <div className="mt-3.5 shrink-0 flex flex-col items-center gap-0.5">
+                  <div className="flex items-baseline gap-2.5">
+                    <strong
+                      className="font-display text-lg leading-tight"
+                      style={{
+                        color: isSelected ? 'var(--swf-coral)' : 'var(--swf-ink)'
+                      }}
+                    >
+                      {frame.name}
+                    </strong>
+                    <span
+                      className="text-xs font-medium"
+                      style={{ color: 'var(--swf-muted)' }}
+                    >
+                      {frame.shotCount} Foto
+                    </span>
+                  </div>
+                  {typeof frame.price === 'number' && frame.price > 0 && (
+                    <span
+                      className="font-display text-sm font-semibold tracking-tight"
+                      style={{
+                        color: isSelected ? 'var(--swf-coral)' : 'var(--swf-ink)'
+                      }}
+                    >
+                      Rp{frame.price.toLocaleString('id-ID')}
+                    </span>
+                  )}
                 </div>
               </button>
             )

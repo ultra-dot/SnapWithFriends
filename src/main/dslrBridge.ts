@@ -1,12 +1,15 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { app, shell } from 'electron'
 import sharp from 'sharp'
 import type { DslrBridgeStatus, SavedCapture } from '../shared/types'
 import { getSessionDir } from './paths'
 import { toMediaUrl } from './protocol'
+
+const execFileAsync = promisify(execFile)
 
 const DIGICAMCONTROL_DOWNLOAD_URL = 'https://digicamcontrol.com/download'
 const IGNORED_SLC_TOKENS = new Set([
@@ -22,6 +25,7 @@ const IGNORED_SLC_TOKENS = new Set([
 ])
 
 let launchedBySwf = false
+let managedSidecarPid: number | null = null
 let managedBaseUrl = 'http://127.0.0.1:5513'
 let launchInFlight: Promise<{ ok: boolean; message: string }> | null = null
 
@@ -123,7 +127,7 @@ async function ensureSidecarSettingsXml(port: number): Promise<void> {
     ['WebserverPort', String(port)],
     ['AllowWebserverActions', 'true'],
     ['StartMinimized', 'true'],
-    ['MinimizeToTrayIcon', 'true'],
+    ['MinimizeToTrayIcon', 'false'],
     ['HideTrayNotifications', 'true'],
     ['WebcamSupport', 'false'],
     ['SendUsageStatistics', 'false'],
@@ -362,12 +366,17 @@ export async function launchDslrBridgeApp(
         detached: true,
         stdio: 'ignore'
       })
+      managedSidecarPid = child.pid ?? null
       child.unref()
       launchedBySwf = true
 
       for (let attempt = 0; attempt < 18; attempt++) {
         await new Promise((r) => setTimeout(r, 700))
         if (await isWebserverReachable(baseUrl)) {
+          // Minimize digiCamControl window out of the way immediately after boot
+          fetchTextWithTimeout(`${baseUrl}/?CMD=All_Minimize`, 1200).catch(
+            () => {}
+          )
           return { ok: true, message: 'DSLR Engine aktif' }
         }
       }
@@ -390,16 +399,27 @@ export async function launchDslrBridgeApp(
 }
 
 /**
- * Politely asks digiCamControl to hide Live View and close cleanly via HTTP
- * without ever force-killing processes holding Windows USB/WIA camera drivers.
+ * Politely closes digiCamControl when SWF exits by hiding Live View first and
+ * sending a standard Windows WM_CLOSE (taskkill without /F) so digiCamControl
+ * runs its own clean camera-release shutdown.
  */
-export function shutdownDslrSidecar(): void {
+export async function shutdownDslrSidecar(): Promise<void> {
   if (!launchedBySwf) return
+  const pid = managedSidecarPid
   launchedBySwf = false
-  fetch(`${managedBaseUrl}/?CMD=LiveViewWnd_Hide`, { method: 'GET' }).catch(
+  managedSidecarPid = null
+
+  await fetchTextWithTimeout(`${managedBaseUrl}/?CMD=LiveViewWnd_Hide`, 800).catch(
     () => {}
   )
-  fetch(`${managedBaseUrl}/?CMD=Exit`, { method: 'GET' }).catch(() => {})
+
+  if (process.platform === 'win32') {
+    const args = pid ? ['/PID', String(pid)] : ['/IM', 'CameraControl.exe']
+    await execFileAsync('taskkill.exe', args, {
+      timeout: 3000,
+      windowsHide: true
+    }).catch(() => {})
+  }
 }
 
 export async function openDslrDownloadPage(): Promise<boolean> {
