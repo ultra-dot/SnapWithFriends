@@ -108,6 +108,7 @@ export interface UploadJobRecord {
   eventId: string | null
   eventName: string
   eventDate: string
+  sessionMode?: OperationalMode
   venue: string
   frameName: string
   stripLabel: string
@@ -178,6 +179,26 @@ export interface DslrBridgeStatus {
 
 export type PrintQualityPreset = 'default' | 'draft' | 'normal' | 'high'
 
+export interface PrinterCalibrationConfig {
+  /** Print scale percentage in [80, 120] (default 100) */
+  zoomPercent: number
+  /** Horizontal offset in mm in [-15, 15] (positive = right, negative = left) */
+  offsetXMm: number
+  /** Vertical offset in mm in [-15, 15] (positive = down, negative = up) */
+  offsetYMm: number
+}
+
+export interface PrinterPreset {
+  id: string
+  name: string
+  printerName: string
+  adapter: 'mock' | 'windows-silent'
+  tray: string
+  paperSize: string
+  quality: PrintQualityPreset
+  calibration: PrinterCalibrationConfig
+}
+
 export interface PrinterCapabilitiesInfo {
   printerName: string
   trays: string[]
@@ -222,6 +243,9 @@ export interface BoothSettings {
   printerTray: string
   printerQuality: PrintQualityPreset
   printerPaperSize: string
+  printerCalibration: PrinterCalibrationConfig
+  printerPresets: PrinterPreset[]
+  activePrinterPresetId: string | null
   themePreset: 'light' | 'dark'
   brandName: string
   stripFooter: string
@@ -300,6 +324,13 @@ export const DEFAULT_BOOTH_SETTINGS: BoothSettings = {
   printerTray: '',
   printerQuality: 'default',
   printerPaperSize: '',
+  printerCalibration: {
+    zoomPercent: 100,
+    offsetXMm: 0,
+    offsetYMm: 0
+  },
+  printerPresets: [],
+  activePrinterPresetId: null,
   themePreset: 'light',
   brandName: 'Snap With Friends',
   stripFooter: 'swfriends.my.id',
@@ -412,6 +443,34 @@ export interface CompositeResult {
   durationMs: number
 }
 
+export interface PaymentReceiptInfo {
+  paidVia: 'qris' | 'voucher'
+  baseCopies: number
+  unitPrice: number
+  subtotal: number
+  voucherCode: string | null
+  discountAmount: number
+  finalAmount: number
+}
+
+export interface ReviewAddOnInfo {
+  extraCopiesCount: number
+  extraCopyPrice: number
+  addOnAmount: number
+}
+
+export interface PrintJobPaymentInfo {
+  paidVia: 'qris' | 'voucher'
+  baseCopies: number
+  unitPrice: number
+  voucherCode: string | null
+  discountAmount: number
+  baseFinalAmount: number
+  addOnCopies: number
+  addOnUnitPrice: number
+  addOnAmount: number
+}
+
 export interface PrintJobRequest {
   sessionId: string
   filePath: string
@@ -428,6 +487,7 @@ export interface PrintJobRequest {
   guestName?: string | null
   guestEmail?: string | null
   guestWhatsapp?: string | null
+  payment?: PrintJobPaymentInfo | null
 }
 
 export interface PrintJobResult {

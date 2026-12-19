@@ -384,7 +384,8 @@ export async function reprintLocalSession(
     {
       tray: settings.printerTray,
       quality: settings.printerQuality,
-      paperSize: settings.printerPaperSize
+      paperSize: settings.printerPaperSize,
+      calibration: settings.printerCalibration
     }
   )
 
@@ -469,6 +470,7 @@ export async function reuploadLocalSession(
       eventId: target.eventId,
       eventName: target.eventName || settings.brandName || 'Snap With Friends',
       eventDate: target.eventDate,
+      sessionMode: target.mode,
       venue: settings.cloudSync.defaultVenue.trim(),
       frameName: target.frameName,
       stripLabel: 'Photo Strip · 2×6',

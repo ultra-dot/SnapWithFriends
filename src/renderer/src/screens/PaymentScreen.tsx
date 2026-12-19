@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowRight, Check, Ticket, X } from 'lucide-react'
 import type {
   BoothSettings,
+  PaymentReceiptInfo,
   VoucherValidationResult
 } from '../../../shared/types'
 import { QrisImage } from '../components/QrisImage'
@@ -13,7 +14,7 @@ interface PaymentScreenProps {
   overrideBasePrice?: number | null
   selectedFrameName?: string | null
   onBack: () => void
-  onApproved: (copies: number, paidVia: 'qris' | 'voucher') => void
+  onApproved: (copies: number, receipt: PaymentReceiptInfo) => void
 }
 
 export function PaymentScreen({
@@ -79,10 +80,20 @@ export function PaymentScreen({
     if (appliedVoucher?.valid) {
       await window.swfApi.redeemVoucher(appliedVoucher.code).catch(() => {})
     }
+    const receipt: PaymentReceiptInfo = {
+      paidVia:
+        appliedVoucher?.valid && finalTotal === 0 ? 'voucher' : 'qris',
+      baseCopies: copies,
+      unitPrice: effectiveBasePrice,
+      subtotal,
+      voucherCode: appliedVoucher?.valid ? appliedVoucher.code : null,
+      discountAmount,
+      finalAmount: finalTotal
+    }
     window.setTimeout(() => {
       setPaymentState('paid')
       window.setTimeout(() => {
-        onApproved(copies, appliedVoucher ? 'voucher' : 'qris')
+        onApproved(copies, receipt)
       }, 850)
     }, 550)
   }
@@ -111,8 +122,17 @@ export function PaymentScreen({
         await window.swfApi.redeemVoucher(res.code).catch(() => {})
         setAppliedVoucher(res)
         setPaymentState('paid')
+        const receipt: PaymentReceiptInfo = {
+          paidVia: 'voucher',
+          baseCopies: copies,
+          unitPrice: effectiveBasePrice,
+          subtotal,
+          voucherCode: res.code,
+          discountAmount: res.discountAmount ?? subtotal,
+          finalAmount: 0
+        }
         window.setTimeout(() => {
-          onApproved(copies, 'voucher')
+          onApproved(copies, receipt)
         }, 700)
       } else {
         // Partial discount (% or Rp): update price on QRIS card

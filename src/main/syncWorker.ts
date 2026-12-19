@@ -14,11 +14,14 @@ import {
   clearCompletedUploadJobs,
   getNextPendingJob,
   getQueueCounts,
+  listPendingTransactionSyncs,
   listUploadedJobsForReconcile,
   markJobDeleted,
   markJobFailed,
   markJobUploaded,
-  markJobUploading
+  markJobUploading,
+  markTransactionsFailed,
+  markTransactionsSynced
 } from './uploadQueueDb'
 
 const SYNC_INTERVAL_MS = 10_000
@@ -252,6 +255,7 @@ async function uploadViaRestSessions(
       code: job.sessionId,
       eventName: job.eventName,
       eventDate: job.eventDate,
+      ...(job.sessionMode ? { sessionMode: job.sessionMode } : {}),
       venue: job.venue,
       stripLabel: job.stripLabel,
       expiresAt: formatIndonesianDeadlineWib(job.createdAt, 7)
@@ -384,6 +388,56 @@ async function reconcileCloudStatuses(force = false): Promise<void> {
   }
 }
 
+async function syncPendingTransactions(forceRetry = false): Promise<void> {
+  const settings = await loadSettings()
+  const config = settings.cloudSync
+  if (!config.enabled || !config.apiBaseUrl.trim()) {
+    return
+  }
+
+  const pending = listPendingTransactionSyncs(50, forceRetry)
+  if (pending.length === 0) return
+
+  const baseUrl = normalizeBaseUrl(config.apiBaseUrl)
+  const authHeaders = buildAuthHeaders(config.apiKey)
+  const txIds = pending.map((p) => p.txId)
+
+  try {
+    const res = await fetch(`${baseUrl}/transactions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify({
+        transactions: pending.map((p) => p.payload)
+      }),
+      signal: AbortSignal.timeout(20_000)
+    })
+
+    if (!res.ok) {
+      markTransactionsFailed(txIds, `POST /transactions gagal (HTTP ${res.status})`)
+      return
+    }
+
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      syncedIds?: string[]
+    }
+    if (Array.isArray(json.syncedIds) && json.syncedIds.length > 0) {
+      markTransactionsSynced(json.syncedIds)
+    } else if (json.ok !== false) {
+      markTransactionsSynced(txIds)
+    }
+  } catch (err) {
+    markTransactionsFailed(
+      txIds,
+      err instanceof Error ? err.message : 'Gagal sync transaksi'
+    )
+  }
+}
+
 export async function triggerSyncNow(options?: {
   reconcile?: boolean
 }): Promise<CloudSyncStatus> {
@@ -392,6 +446,7 @@ export async function triggerSyncNow(options?: {
     lastTickAt = new Date().toISOString()
     try {
       await processNextJob()
+      await syncPendingTransactions(Boolean(options?.reconcile))
       await reconcileCloudStatuses(Boolean(options?.reconcile))
     } finally {
       isTickRunning = false

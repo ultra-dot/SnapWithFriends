@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { app } from 'electron'
-import type { UploadJobRecord, UploadJobStatus } from '../shared/types'
+import type {
+  OperationalMode,
+  UploadJobRecord,
+  UploadJobStatus
+} from '../shared/types'
 import { getSessionDir } from './paths'
 
 interface SqliteStatement {
@@ -59,11 +63,31 @@ export function initUploadQueueDb(): SqliteDatabase {
 
     CREATE INDEX IF NOT EXISTS idx_upload_jobs_status
       ON upload_jobs(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS transaction_sync_queue (
+      tx_id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      synced_at TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tx_sync_status
+      ON transaction_sync_queue(status, created_at);
   `)
 
-  // Safe schema migration for existing SQLite databases created prior to Live Photo support
+  // Safe schema migrations for existing SQLite databases
   try {
     db.exec(`ALTER TABLE upload_jobs ADD COLUMN live_video_path TEXT;`)
+  } catch {
+    // Column already exists
+  }
+  try {
+    db.exec(`ALTER TABLE upload_jobs ADD COLUMN session_mode TEXT;`)
   } catch {
     // Column already exists
   }
@@ -86,12 +110,21 @@ function rowToJob(row: Record<string, unknown>): UploadJobRecord {
     rawPaths = []
   }
 
+  const rawMode = row.session_mode ? String(row.session_mode) : ''
+  const sessionMode: OperationalMode | undefined =
+    rawMode === 'self-service' ||
+    rawMode === 'event' ||
+    rawMode === 'special-event'
+      ? rawMode
+      : undefined
+
   return {
     sessionId: String(row.session_id),
     qrUrl: String(row.qr_url),
     eventId: row.event_id ? String(row.event_id) : null,
     eventName: String(row.event_name ?? 'Snap With Friends Event'),
     eventDate: String(row.event_date ?? ''),
+    sessionMode,
     venue: String(row.venue ?? ''),
     frameName: String(row.frame_name ?? ''),
     stripLabel: String(row.strip_label ?? 'Photo Strip'),
@@ -113,6 +146,7 @@ export function enqueueUploadJob(input: {
   eventId: string | null
   eventName: string
   eventDate: string
+  sessionMode?: OperationalMode
   venue: string
   frameName: string
   stripLabel: string
@@ -126,16 +160,17 @@ export function enqueueUploadJob(input: {
 
   db.prepare(
     `INSERT OR REPLACE INTO upload_jobs (
-      session_id, qr_url, event_id, event_name, event_date, venue,
+      session_id, qr_url, event_id, event_name, event_date, session_mode, venue,
       frame_name, strip_label, strip_path, raw_photo_paths_json, live_video_path,
       status, attempts, last_error, created_at, uploaded_at, updated_at, cleaned_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, NULL)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, NULL)`
   ).run(
     code,
     input.qrUrl,
     input.eventId,
     input.eventName,
     input.eventDate,
+    input.sessionMode ?? null,
     input.venue,
     input.frameName,
     input.stripLabel,
@@ -380,6 +415,93 @@ export async function cleanupOldUploadedSessions(
   }
 
   return cleaned
+}
+
+export interface QueuedTransactionRecord {
+  txId: string
+  sessionId: string
+  payload: Record<string, unknown>
+}
+
+export function enqueueTransactionSync(input: {
+  txId: string
+  sessionId: string
+  payload: Record<string, unknown>
+}): void {
+  const db = initUploadQueueDb()
+  const now = new Date().toISOString()
+  db.prepare(
+    `INSERT OR REPLACE INTO transaction_sync_queue (
+      tx_id, session_id, payload_json, status, attempts, last_error, created_at, synced_at, updated_at
+    ) VALUES (?, ?, ?, 'pending', 0, NULL, ?, NULL, ?)`
+  ).run(
+    input.txId.trim(),
+    input.sessionId.trim().toUpperCase(),
+    JSON.stringify(input.payload),
+    now,
+    now
+  )
+}
+
+export function listPendingTransactionSyncs(
+  limit = 50,
+  includeFailed = false
+): QueuedTransactionRecord[] {
+  const db = initUploadQueueDb()
+  const sql = includeFailed
+    ? `SELECT tx_id, session_id, payload_json FROM transaction_sync_queue
+       WHERE status IN ('pending', 'failed')
+       ORDER BY created_at ASC LIMIT ?`
+    : `SELECT tx_id, session_id, payload_json FROM transaction_sync_queue
+       WHERE status = 'pending' OR (status = 'failed' AND attempts < 12)
+       ORDER BY created_at ASC LIMIT ?`
+  const rows = db.prepare(sql).all(limit)
+  const out: QueuedTransactionRecord[] = []
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(String(row.payload_json ?? '{}')) as Record<
+        string,
+        unknown
+      >
+      out.push({
+        txId: String(row.tx_id),
+        sessionId: String(row.session_id),
+        payload
+      })
+    } catch {
+      // Skip malformed entry
+    }
+  }
+  return out
+}
+
+export function markTransactionsSynced(txIds: string[]): void {
+  if (txIds.length === 0) return
+  const db = initUploadQueueDb()
+  const now = new Date().toISOString()
+  const stmt = db.prepare(
+    `UPDATE transaction_sync_queue
+     SET status = 'synced', last_error = NULL, synced_at = ?, updated_at = ?
+     WHERE tx_id = ?`
+  )
+  for (const id of txIds) {
+    stmt.run(now, now, id)
+  }
+}
+
+export function markTransactionsFailed(txIds: string[], reason: string): void {
+  if (txIds.length === 0) return
+  const db = initUploadQueueDb()
+  const now = new Date().toISOString()
+  const cleanReason = reason.slice(0, 240)
+  const stmt = db.prepare(
+    `UPDATE transaction_sync_queue
+     SET status = 'failed', attempts = attempts + 1, last_error = ?, updated_at = ?
+     WHERE tx_id = ?`
+  )
+  for (const id of txIds) {
+    stmt.run(cleanReason, now, id)
+  }
 }
 
 export function closeUploadQueueDb(): void {

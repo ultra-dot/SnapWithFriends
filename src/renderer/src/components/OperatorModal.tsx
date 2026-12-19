@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Calendar,
   Camera,
   Check,
@@ -15,12 +18,14 @@ import {
   Lock,
   LogOut,
   Maximize2,
+  Minus,
   Palette,
   Pencil,
   Play,
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Sliders,
   Ticket,
   Trash2,
@@ -32,7 +37,9 @@ import type {
   EventProfile,
   FrameTemplate,
   PrintQualityPreset,
+  PrinterCalibrationConfig,
   PrinterCapabilitiesInfo,
+  PrinterPreset,
   SystemPathsInfo
 } from '../../../shared/types'
 import { WebcamAdapter, type CameraDevice } from '../adapters/cameraAdapter'
@@ -237,6 +244,8 @@ export function OperatorModal({
   const [printerCaps, setPrinterCaps] =
     useState<PrinterCapabilitiesInfo | null>(null)
   const [loadingPrinterCaps, setLoadingPrinterCaps] = useState(false)
+  const [addingPreset, setAddingPreset] = useState(false)
+  const [presetNameDraft, setPresetNameDraft] = useState('')
   const [toast, setToast] = useState('')
   const [testingPrint, setTestingPrint] = useState(false)
 
@@ -1554,6 +1563,7 @@ export function OperatorModal({
               </button>
             </div>
 
+            {/* CARD 1: KAMERA */}
             <div
               className="rounded-[10px] border px-5"
               style={{
@@ -1561,6 +1571,17 @@ export function OperatorModal({
                 borderColor: 'var(--swf-border)'
               }}
             >
+              <div
+                className="flex items-center gap-2 py-3.5 border-b text-xs font-semibold uppercase tracking-[0.08em]"
+                style={{
+                  borderColor: 'var(--swf-border)',
+                  color: 'var(--swf-muted)'
+                }}
+              >
+                <Camera size={13} />
+                <span>Kamera</span>
+              </div>
+
               <SettingRow label="Mode Kamera">
                 <SegmentedControl
                   value={settings.cameraAdapter}
@@ -1921,6 +1942,249 @@ export function OperatorModal({
                   </select>
                 </SettingRow>
               )}
+            </div>
+
+            {/* CARD 2: PRINTER & PRESET CEPAT */}
+            <div
+              className="rounded-[10px] border px-5"
+              style={{
+                background: cardBg,
+                borderColor: 'var(--swf-border)'
+              }}
+            >
+              <div
+                className="flex items-center justify-between gap-2 py-3.5 border-b"
+                style={{ borderColor: 'var(--swf-border)' }}
+              >
+                <div
+                  className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em]"
+                  style={{ color: 'var(--swf-muted)' }}
+                >
+                  <Printer size={13} />
+                  <span>Printer</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {settings.activePrinterPresetId &&
+                    (settings.printerPresets ?? []).some(
+                      (p) => p.id === settings.activePrinterPresetId
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const cal: PrinterCalibrationConfig = {
+                            zoomPercent:
+                              settings.printerCalibration?.zoomPercent ?? 100,
+                            offsetXMm:
+                              settings.printerCalibration?.offsetXMm ?? 0,
+                            offsetYMm:
+                              settings.printerCalibration?.offsetYMm ?? 0
+                          }
+                          const updated = (settings.printerPresets ?? []).map(
+                            (p) =>
+                              p.id === settings.activePrinterPresetId
+                                ? {
+                                    ...p,
+                                    printerName: settings.selectedPrinterName,
+                                    adapter: settings.printerAdapter,
+                                    tray: settings.printerTray ?? '',
+                                    paperSize: settings.printerPaperSize ?? '',
+                                    quality:
+                                      settings.printerQuality ?? 'default',
+                                    calibration: cal
+                                  }
+                                : p
+                          )
+                          await onUpdateSettings({ printerPresets: updated })
+                          notify('Preset printer diperbarui')
+                        }}
+                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] text-[11px] font-semibold border cursor-pointer"
+                        style={{
+                          background: 'transparent',
+                          borderColor: 'var(--swf-border)',
+                          color: 'var(--swf-ink)'
+                        }}
+                      >
+                        <Check size={11} />
+                        Update Preset
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const base =
+                        settings.selectedPrinterName === 'Mock Local Printer'
+                          ? 'Mock Printer'
+                          : settings.selectedPrinterName
+                      const trayPart = settings.printerTray
+                        ? ` · ${settings.printerTray}`
+                        : ''
+                      setPresetNameDraft(`${base}${trayPart}`.slice(0, 36))
+                      setAddingPreset((v) => !v)
+                    }}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] text-[11px] font-semibold border cursor-pointer"
+                    style={{
+                      background: 'transparent',
+                      borderColor: 'var(--swf-border)',
+                      color: 'var(--swf-ink)'
+                    }}
+                  >
+                    <Plus size={11} />
+                    Simpan Preset
+                  </button>
+                </div>
+              </div>
+
+              {/* Saved Fast-Switch Presets */}
+              {((settings.printerPresets ?? []).length > 0 || addingPreset) && (
+                <div
+                  className="py-3.5 border-b space-y-2.5"
+                  style={{ borderColor: 'var(--swf-border)' }}
+                >
+                  {(settings.printerPresets ?? []).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(settings.printerPresets ?? []).map((preset) => {
+                        const isActive =
+                          settings.activePrinterPresetId === preset.id
+                        return (
+                          <div
+                            key={preset.id}
+                            className="inline-flex items-center rounded-[7px] border overflow-hidden"
+                            style={{
+                              background: isActive
+                                ? 'var(--swf-coral)'
+                                : isDark
+                                  ? '#141415'
+                                  : '#F8F8F6',
+                              borderColor: isActive
+                                ? 'var(--swf-coral)'
+                                : 'var(--swf-border)',
+                              color: isActive
+                                ? 'var(--swf-on-primary)'
+                                : 'var(--swf-ink)'
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onUpdateSettings({
+                                  selectedPrinterName: preset.printerName,
+                                  printerAdapter: preset.adapter,
+                                  printerTray: preset.tray,
+                                  printerPaperSize: preset.paperSize,
+                                  printerQuality: preset.quality,
+                                  printerCalibration: { ...preset.calibration },
+                                  activePrinterPresetId: preset.id
+                                })
+                                notify(`Preset "${preset.name}" aktif`)
+                              }}
+                              className="h-8 pl-3 pr-2 text-xs font-semibold border-0 bg-transparent cursor-pointer"
+                              style={{ color: 'inherit' }}
+                            >
+                              {preset.name}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Hapus preset ${preset.name}`}
+                              onClick={async () => {
+                                const next = (
+                                  settings.printerPresets ?? []
+                                ).filter((p) => p.id !== preset.id)
+                                await onUpdateSettings({
+                                  printerPresets: next,
+                                  activePrinterPresetId:
+                                    settings.activePrinterPresetId === preset.id
+                                      ? null
+                                      : settings.activePrinterPresetId
+                                })
+                                notify(`Preset "${preset.name}" dihapus`)
+                              }}
+                              className="h-8 w-7 grid place-items-center border-0 bg-transparent cursor-pointer opacity-60 hover:opacity-100"
+                              style={{ color: 'inherit' }}
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {addingPreset && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault()
+                        const cleanName = presetNameDraft.trim()
+                        if (!cleanName) return
+                        const newPreset: PrinterPreset = {
+                          id: `pr-${Date.now().toString(36)}`,
+                          name: cleanName,
+                          printerName: settings.selectedPrinterName,
+                          adapter: settings.printerAdapter,
+                          tray: settings.printerTray ?? '',
+                          paperSize: settings.printerPaperSize ?? '',
+                          quality: settings.printerQuality ?? 'default',
+                          calibration: {
+                            zoomPercent:
+                              settings.printerCalibration?.zoomPercent ?? 100,
+                            offsetXMm:
+                              settings.printerCalibration?.offsetXMm ?? 0,
+                            offsetYMm:
+                              settings.printerCalibration?.offsetYMm ?? 0
+                          }
+                        }
+                        await onUpdateSettings({
+                          printerPresets: [
+                            ...(settings.printerPresets ?? []),
+                            newPreset
+                          ],
+                          activePrinterPresetId: newPreset.id
+                        })
+                        setAddingPreset(false)
+                        setPresetNameDraft('')
+                        notify(`Preset "${cleanName}" tersimpan`)
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={presetNameDraft}
+                        onChange={(e) => setPresetNameDraft(e.target.value)}
+                        placeholder="Nama preset (mis. Canon G6070 Glossy)"
+                        className="flex-1 h-9 px-3 rounded-[7px] border text-xs outline-none"
+                        style={{
+                          background: isDark ? '#141415' : '#F8F8F6',
+                          borderColor: 'var(--swf-border)',
+                          color: 'var(--swf-ink)'
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        disabled={!presetNameDraft.trim()}
+                        className="h-9 px-3.5 rounded-[7px] text-xs font-semibold border-0 cursor-pointer disabled:opacity-40"
+                        style={{
+                          background: 'var(--swf-coral)',
+                          color: 'var(--swf-on-primary)'
+                        }}
+                      >
+                        Simpan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddingPreset(false)}
+                        className="h-9 px-2.5 rounded-[7px] text-xs font-medium border cursor-pointer"
+                        style={{
+                          background: 'transparent',
+                          borderColor: 'var(--swf-border)',
+                          color: 'var(--swf-muted)'
+                        }}
+                      >
+                        Batal
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
 
               <SettingRow label="Printer">
                 <div className="flex items-center gap-2">
@@ -1934,7 +2198,8 @@ export function OperatorModal({
                         selectedPrinterName: e.target.value,
                         printerAdapter: chosen?.adapter ?? 'mock',
                         printerTray: '',
-                        printerPaperSize: ''
+                        printerPaperSize: '',
+                        activePrinterPresetId: null
                       })
                       notify('Printer dipilih')
                     }}
@@ -2074,6 +2339,209 @@ export function OperatorModal({
                 </>
               )}
             </div>
+
+            {/* CARD 3: KALIBRASI CETAK (ZOOM & OFFSET MM) */}
+            {(() => {
+              const cal: PrinterCalibrationConfig = {
+                zoomPercent: settings.printerCalibration?.zoomPercent ?? 100,
+                offsetXMm: settings.printerCalibration?.offsetXMm ?? 0,
+                offsetYMm: settings.printerCalibration?.offsetYMm ?? 0
+              }
+              const updateCal = (patch: Partial<PrinterCalibrationConfig>) => {
+                onUpdateSettings({
+                  printerCalibration: {
+                    zoomPercent: Math.max(
+                      80,
+                      Math.min(
+                        120,
+                        Math.round(patch.zoomPercent ?? cal.zoomPercent)
+                      )
+                    ),
+                    offsetXMm: Math.max(
+                      -15,
+                      Math.min(
+                        15,
+                        Math.round((patch.offsetXMm ?? cal.offsetXMm) * 10) / 10
+                      )
+                    ),
+                    offsetYMm: Math.max(
+                      -15,
+                      Math.min(
+                        15,
+                        Math.round((patch.offsetYMm ?? cal.offsetYMm) * 10) / 10
+                      )
+                    )
+                  }
+                })
+              }
+              const pillBg = isDark ? '#141415' : '#F4F4F2'
+
+              return (
+                <div
+                  className="rounded-[10px] border px-5"
+                  style={{
+                    background: cardBg,
+                    borderColor: 'var(--swf-border)'
+                  }}
+                >
+                  <div
+                    className="py-3.5 border-b text-sm font-semibold"
+                    style={{ borderColor: 'var(--swf-border)' }}
+                  >
+                    Kalibrasi cetak
+                  </div>
+
+                  {/* Zoom */}
+                  <SettingRow label="Zoom">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="inline-flex items-center h-9 rounded-full border overflow-hidden"
+                        style={{
+                          background: pillBg,
+                          borderColor: 'var(--swf-border)'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-label="Kurangi zoom"
+                          onClick={() =>
+                            updateCal({ zoomPercent: cal.zoomPercent - 1 })
+                          }
+                          className="w-9 h-full grid place-items-center border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--swf-ink)' }}
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <span className="w-[74px] text-center text-xs font-semibold tabular-nums">
+                          {cal.zoomPercent}%
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Tambah zoom"
+                          onClick={() =>
+                            updateCal({ zoomPercent: cal.zoomPercent + 1 })
+                          }
+                          className="w-9 h-full grid place-items-center border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--swf-ink)' }}
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Reset zoom"
+                        disabled={cal.zoomPercent === 100}
+                        onClick={() => updateCal({ zoomPercent: 100 })}
+                        className="w-8 h-8 rounded-full grid place-items-center border-0 bg-transparent cursor-pointer disabled:opacity-30"
+                        style={{ color: 'var(--swf-ink)' }}
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                  </SettingRow>
+
+                  {/* Geser horizontal */}
+                  <SettingRow label="Geser horizontal">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="inline-flex items-center h-9 rounded-full border overflow-hidden"
+                        style={{
+                          background: pillBg,
+                          borderColor: 'var(--swf-border)'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-label="Geser kiri"
+                          onClick={() =>
+                            updateCal({ offsetXMm: cal.offsetXMm - 0.5 })
+                          }
+                          className="w-9 h-full grid place-items-center border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--swf-ink)' }}
+                        >
+                          <ArrowLeft size={14} />
+                        </button>
+                        <span className="w-[74px] text-center text-xs font-semibold tabular-nums">
+                          {cal.offsetXMm > 0 ? '+' : ''}
+                          {cal.offsetXMm.toFixed(1)} mm
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Geser kanan"
+                          onClick={() =>
+                            updateCal({ offsetXMm: cal.offsetXMm + 0.5 })
+                          }
+                          className="w-9 h-full grid place-items-center border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--swf-ink)' }}
+                        >
+                          <ArrowRight size={14} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Reset geser horizontal"
+                        disabled={cal.offsetXMm === 0}
+                        onClick={() => updateCal({ offsetXMm: 0 })}
+                        className="w-8 h-8 rounded-full grid place-items-center border-0 bg-transparent cursor-pointer disabled:opacity-30"
+                        style={{ color: 'var(--swf-ink)' }}
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                  </SettingRow>
+
+                  {/* Geser vertikal */}
+                  <SettingRow label="Geser vertikal">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="inline-flex items-center h-9 rounded-full border overflow-hidden"
+                        style={{
+                          background: pillBg,
+                          borderColor: 'var(--swf-border)'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-label="Geser atas"
+                          onClick={() =>
+                            updateCal({ offsetYMm: cal.offsetYMm - 0.5 })
+                          }
+                          className="w-9 h-full grid place-items-center border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--swf-ink)' }}
+                        >
+                          <ArrowUp size={14} />
+                        </button>
+                        <span className="w-[74px] text-center text-xs font-semibold tabular-nums">
+                          {cal.offsetYMm > 0 ? '+' : ''}
+                          {cal.offsetYMm.toFixed(1)} mm
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Geser bawah"
+                          onClick={() =>
+                            updateCal({ offsetYMm: cal.offsetYMm + 0.5 })
+                          }
+                          className="w-9 h-full grid place-items-center border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--swf-ink)' }}
+                        >
+                          <ArrowDown size={14} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Reset geser vertikal"
+                        disabled={cal.offsetYMm === 0}
+                        onClick={() => updateCal({ offsetYMm: 0 })}
+                        className="w-8 h-8 rounded-full grid place-items-center border-0 bg-transparent cursor-pointer disabled:opacity-30"
+                        style={{ color: 'var(--swf-ink)' }}
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                  </SettingRow>
+                </div>
+              )
+            })()}
 
             {paths && (
               <div

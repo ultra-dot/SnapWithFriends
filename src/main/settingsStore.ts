@@ -118,6 +118,20 @@ export async function loadSettings(): Promise<BoothSettings> {
         ...DEFAULT_BOOTH_SETTINGS.dslrBridge,
         ...(parsed.dslrBridge ?? {})
       },
+      printerCalibration: {
+        ...DEFAULT_BOOTH_SETTINGS.printerCalibration,
+        ...(parsed.printerCalibration ?? {})
+      },
+      printerPresets: Array.isArray(parsed.printerPresets)
+        ? parsed.printerPresets.map((p) => ({
+            ...p,
+            calibration: {
+              ...DEFAULT_BOOTH_SETTINGS.printerCalibration,
+              ...(p.calibration ?? {})
+            }
+          }))
+        : [],
+      activePrinterPresetId: parsed.activePrinterPresetId ?? null,
       guestInfo: hydrateGuestInfo(parsed.guestInfo),
       customTheme: hydrateCustomTheme(parsed.customTheme)
     }

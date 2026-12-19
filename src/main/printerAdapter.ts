@@ -10,6 +10,7 @@ import type {
   PrintJobRequest,
   PrintJobResult,
   PrintQualityPreset,
+  PrinterCalibrationConfig,
   PrinterCapabilitiesInfo
 } from '../shared/types'
 import { getAppPaths, getBrandAssetPath, getEventPaths } from './paths'
@@ -27,6 +28,22 @@ export interface WindowsPrinterOptions {
   tray?: string
   quality?: PrintQualityPreset
   paperSize?: string
+  calibration?: PrinterCalibrationConfig
+}
+
+function clampCalibration(
+  raw?: Partial<PrinterCalibrationConfig>
+): PrinterCalibrationConfig {
+  const zoom = Number.isFinite(raw?.zoomPercent)
+    ? Math.max(80, Math.min(120, Math.round(raw!.zoomPercent!)))
+    : 100
+  const ox = Number.isFinite(raw?.offsetXMm)
+    ? Math.max(-15, Math.min(15, Math.round(raw!.offsetXMm! * 10) / 10))
+    : 0
+  const oy = Number.isFinite(raw?.offsetYMm)
+    ? Math.max(-15, Math.min(15, Math.round(raw!.offsetYMm! * 10) / 10))
+    : 0
+  return { zoomPercent: zoom, offsetXMm: ox, offsetYMm: oy }
 }
 
 export interface PrinterAdapter {
@@ -37,6 +54,8 @@ export interface PrinterAdapter {
 
 export class MockPrinterAdapter implements PrinterAdapter {
   readonly id = 'mock' as const
+
+  constructor(private readonly defaultCalibration?: PrinterCalibrationConfig) {}
 
   async print(request: PrintJobRequest): Promise<PrintJobResult> {
     const targetDir = request.eventId
@@ -63,20 +82,28 @@ export class MockPrinterAdapter implements PrinterAdapter {
     }
   }
 
-  async testPrint(): Promise<PrintJobResult> {
+  async testPrint(calibration?: PrinterCalibrationConfig): Promise<PrintJobResult> {
     const { mockPrintsDir } = getAppPaths()
     await fs.mkdir(mockPrintsDir, { recursive: true })
 
+    const cal = clampCalibration(calibration ?? this.defaultCalibration)
+    const fmtMm = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} mm`
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const outputPath = path.join(mockPrintsDir, `${stamp}_TEST_PRINT.jpg`)
 
     const svg = `
       <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1800" viewBox="0 0 1200 1800">
         <rect width="1200" height="1800" fill="#FAFAF7"/>
+        <rect x="24" y="24" width="1152" height="1752" rx="18" fill="none" stroke="#D4D4D8" stroke-width="4" stroke-dasharray="14 10"/>
         <rect x="48" y="48" width="1104" height="1704" rx="28" fill="none" stroke="#1A1A1A" stroke-width="10"/>
+        <line x1="600" y1="20" x2="600" y2="90" stroke="#1A1A1A" stroke-width="4"/>
+        <line x1="600" y1="1710" x2="600" y2="1780" stroke="#1A1A1A" stroke-width="4"/>
+        <line x1="20" y1="900" x2="90" y2="900" stroke="#1A1A1A" stroke-width="4"/>
+        <line x1="1110" y1="900" x2="1180" y2="900" stroke="#1A1A1A" stroke-width="4"/>
         <text x="600" y="960" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="64" fill="#1A1A1A">TEST PRINT 4R</text>
         <text x="600" y="1038" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="600" font-size="32" fill="#4A4A4A">300 DPI (1200 × 1800 px)</text>
-        <text x="600" y="1110" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="500" font-size="26" fill="#6B6B6B">${new Date().toLocaleString('id-ID')}</text>
+        <text x="600" y="1104" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="600" font-size="28" fill="#1A1A1A">Zoom ${cal.zoomPercent}%  ·  X: ${fmtMm(cal.offsetXMm)}  ·  Y: ${fmtMm(cal.offsetYMm)}</text>
+        <text x="600" y="1166" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="500" font-size="24" fill="#6B6B6B">${new Date().toLocaleString('id-ID')}</text>
       </svg>
     `
 
@@ -257,19 +284,25 @@ async function printImageNativeWindows4R(options: {
   tray?: string
   quality?: PrintQualityPreset
   paperSize?: string
+  calibration?: PrinterCalibrationConfig
 }): Promise<{ success: boolean; reason?: string }> {
   const safeCopies = Math.max(1, Math.min(25, Math.round(options.copies || 1)))
+  const cal = clampCalibration(options.calibration)
 
   const psScript = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
+$inv = [System.Globalization.CultureInfo]::InvariantCulture
 $printerName = $env:SWF_PRINTER_NAME
 $imagePath = $env:SWF_IMAGE_PATH
 $trayName = $env:SWF_TRAY
 $qualityMode = $env:SWF_QUALITY
 $paperSizeName = $env:SWF_PAPER_SIZE
 $copies = [int]$env:SWF_COPIES
+$zoomPct = [double]::Parse($env:SWF_ZOOM_PCT, $inv)
+$offsetXMm = [double]::Parse($env:SWF_OFFSET_X_MM, $inv)
+$offsetYMm = [double]::Parse($env:SWF_OFFSET_Y_MM, $inv)
 
 $doc = New-Object System.Drawing.Printing.PrintDocument
 $doc.PrinterSettings.PrinterName = $printerName
@@ -280,6 +313,7 @@ $doc.PrinterSettings.Copies = [int16]$copies
 $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
 
 # Keep vendor Printing Preferences (Media Type, Borderless, ICC) intact and apply explicit overrides
+$doc.DefaultPageSettings.Color = $true
 $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
 $doc.DefaultPageSettings.Landscape = $false
 $doc.OriginAtMargins = $false
@@ -363,12 +397,17 @@ try {
     $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
 
+    $g.Clear([System.Drawing.Color]::White)
+
     $bounds = $e.PageBounds
-    $scale = [Math]::Max($bounds.Width / $img.Width, $bounds.Height / $img.Height)
+    $zoomFactor = [Math]::Max(0.8, [Math]::Min(1.2, $zoomPct / 100.0))
+    $scale = [Math]::Max($bounds.Width / $img.Width, $bounds.Height / $img.Height) * $zoomFactor
     $drawW = $img.Width * $scale
     $drawH = $img.Height * $scale
-    $drawX = $bounds.X + ($bounds.Width - $drawW) / 2.0
-    $drawY = $bounds.Y + ($bounds.Height - $drawH) / 2.0
+    # PageBounds uses 1/100 inch units: 1 mm = 100 / 25.4 units
+    $unitsPerMm = 100.0 / 25.4
+    $drawX = $bounds.X + ($bounds.Width - $drawW) / 2.0 + ($offsetXMm * $unitsPerMm)
+    $drawY = $bounds.Y + ($bounds.Height - $drawH) / 2.0 + ($offsetYMm * $unitsPerMm)
 
     $destRect = New-Object System.Drawing.RectangleF($drawX, $drawY, $drawW, $drawH)
     $g.DrawImage($img, $destRect)
@@ -397,7 +436,10 @@ try {
           SWF_TRAY: options.tray ?? '',
           SWF_QUALITY: options.quality ?? 'default',
           SWF_PAPER_SIZE: options.paperSize ?? '',
-          SWF_COPIES: String(safeCopies)
+          SWF_COPIES: String(safeCopies),
+          SWF_ZOOM_PCT: String(cal.zoomPercent),
+          SWF_OFFSET_X_MM: cal.offsetXMm.toFixed(1),
+          SWF_OFFSET_Y_MM: cal.offsetYMm.toFixed(1)
         }
       }
     )
@@ -421,7 +463,9 @@ async function printImageSilently4R(options: {
   imagePath: string
   printerName: string
   copies: number
+  calibration?: PrinterCalibrationConfig
 }): Promise<{ success: boolean; reason?: string }> {
+  const cal = clampCalibration(options.calibration)
   const tempHtmlPath = path.join(
     os.tmpdir(),
     `swf-print-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.html`
@@ -446,6 +490,8 @@ async function printImageSilently4R(options: {
       height: 6in;
       object-fit: cover;
       display: block;
+      transform-origin: center center;
+      transform: translate(${cal.offsetXMm}mm, ${cal.offsetYMm}mm) scale(${(cal.zoomPercent / 100).toFixed(4)});
     }
   </style>
 </head>
@@ -536,7 +582,8 @@ export class WindowsSilentPrinterAdapter implements PrinterAdapter {
         copies,
         tray: this.options.tray,
         quality: this.options.quality,
-        paperSize: this.options.paperSize
+        paperSize: this.options.paperSize,
+        calibration: this.options.calibration
       })
       if (nativeRes.success) return nativeRes
     }
@@ -544,7 +591,8 @@ export class WindowsSilentPrinterAdapter implements PrinterAdapter {
     return printImageSilently4R({
       imagePath,
       printerName: this.printerName,
-      copies
+      copies,
+      calibration: this.options.calibration
     })
   }
 
@@ -581,7 +629,7 @@ export class WindowsSilentPrinterAdapter implements PrinterAdapter {
   }
 
   async testPrint(): Promise<PrintJobResult> {
-    const generated = await this.archive.testPrint()
+    const generated = await this.archive.testPrint(this.options.calibration)
     if (!generated.outputPath) {
       return {
         success: false,
@@ -651,5 +699,5 @@ export function createPrinterAdapter(
   if (adapterType === 'windows-silent') {
     return new WindowsSilentPrinterAdapter(printerName, options)
   }
-  return new MockPrinterAdapter()
+  return new MockPrinterAdapter(options?.calibration)
 }

@@ -7,6 +7,9 @@ import {
   type FilterId,
   type FrameTemplate,
   type GuestInfoData,
+  type PaymentReceiptInfo,
+  type PrintJobPaymentInfo,
+  type ReviewAddOnInfo,
   type SavedCapture,
   type ScreenId,
   type SlotEditConfig
@@ -58,6 +61,9 @@ export function App() {
     useState<CompositeResult | null>(null)
   const [selectedFilter, setSelectedFilter] = useState<FilterId>('original')
   const [guestInfo, setGuestInfo] = useState<GuestInfoData | null>(null)
+  const [paymentReceipt, setPaymentReceipt] =
+    useState<PaymentReceiptInfo | null>(null)
+  const [reviewAddOn, setReviewAddOn] = useState<ReviewAddOnInfo | null>(null)
 
   // Operator modals
   const [showPinModal, setShowPinModal] = useState(false)
@@ -124,6 +130,8 @@ export function App() {
     setCompositeResult(null)
     setSelectedFilter('original')
     setGuestInfo(null)
+    setPaymentReceipt(null)
+    setReviewAddOn(null)
     setCopies(activeEvent?.defaultCopies ?? settings.defaultPrintCopies)
   }, [activeEvent?.defaultCopies, settings.defaultPrintCopies])
 
@@ -191,6 +199,8 @@ export function App() {
     setCompositeResult(null)
     setSelectedFilter('original')
     setGuestInfo(null)
+    setPaymentReceipt(null)
+    setReviewAddOn(null)
     setSkippedFrameSelect(false)
 
     if (shouldShowGuestInfo) {
@@ -323,8 +333,9 @@ export function App() {
                   resetToIdle()
                 }
               }}
-              onApproved={(chosenCopies) => {
+              onApproved={(chosenCopies, receipt) => {
                 setCopies(chosenCopies)
+                setPaymentReceipt(receipt)
                 setScreen(frameFirstFlow ? 'capture' : 'frame-select')
               }}
             />
@@ -433,10 +444,17 @@ export function App() {
                 setRetakeShotIndex(photoIdx)
                 setScreen('capture')
               }}
-              onConfirmPrint={(result, filter, finalEdits, savedLive) => {
+              onConfirmPrint={(
+                result,
+                filter,
+                finalEdits,
+                savedLive,
+                addOn
+              ) => {
                 setSlotEdits(finalEdits)
                 setCompositeResult(result)
                 setLiveVideo(savedLive ?? null)
+                setReviewAddOn(addOn ?? null)
                 setSelectedFilter(filter)
                 setScreen('printing')
               }}
@@ -450,6 +468,21 @@ export function App() {
               eventId={sessionEventId}
               eventName={sessionEventName}
               guestInfo={guestInfo}
+              paymentInfo={
+                paymentReceipt || (reviewAddOn && reviewAddOn.addOnAmount > 0)
+                  ? ({
+                      paidVia: paymentReceipt?.paidVia ?? 'qris',
+                      baseCopies: paymentReceipt?.baseCopies ?? copies,
+                      unitPrice: paymentReceipt?.unitPrice ?? 0,
+                      voucherCode: paymentReceipt?.voucherCode ?? null,
+                      discountAmount: paymentReceipt?.discountAmount ?? 0,
+                      baseFinalAmount: paymentReceipt?.finalAmount ?? 0,
+                      addOnCopies: reviewAddOn?.extraCopiesCount ?? 0,
+                      addOnUnitPrice: reviewAddOn?.extraCopyPrice ?? 0,
+                      addOnAmount: reviewAddOn?.addOnAmount ?? 0
+                    } satisfies PrintJobPaymentInfo)
+                  : null
+              }
               qrUrl={qrUrl}
               frame={selectedFrame}
               compositeResult={compositeResult}

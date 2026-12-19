@@ -82,6 +82,7 @@ import {
   triggerSyncNow
 } from './syncWorker'
 import {
+  enqueueTransactionSync,
   enqueueUploadJob,
   listUploadJobs,
   retryAllFailedUploadJobs,
@@ -528,7 +529,8 @@ export function registerIpcHandlers(
         {
           tray: settings.printerTray,
           quality: settings.printerQuality,
-          paperSize: settings.printerPaperSize
+          paperSize: settings.printerPaperSize,
+          calibration: settings.printerCalibration
         }
       )
       const result = await adapter.print(req)
@@ -549,6 +551,7 @@ export function registerIpcHandlers(
         eventId: req.eventId ?? null,
         eventName: req.eventName?.trim() || settings.brandName || 'Snap With Friends',
         eventDate: formatIndonesianDate(now),
+        sessionMode: req.mode,
         venue: settings.cloudSync.defaultVenue.trim(),
         frameName: req.frameName,
         stripLabel,
@@ -556,6 +559,65 @@ export function registerIpcHandlers(
         rawPhotoPaths: req.webRawPaths ?? [],
         liveVideoPath: req.liveVideoPath ?? null
       })
+
+      // Queue live financial transaction(s) ONLY for paid/voucher sessions or paid add-ons
+      // (free event sessions are intentionally skipped to prevent zero-rupiah analytics noise)
+      if (req.payment) {
+        const code = req.sessionId.trim().toUpperCase()
+        const eventType = req.eventName?.trim() || 'Walk-in Self-Service'
+
+        if (
+          req.payment.baseFinalAmount > 0 ||
+          Boolean(req.payment.voucherCode) ||
+          req.payment.discountAmount > 0
+        ) {
+          enqueueTransactionSync({
+            txId: `APP-${code}`,
+            sessionId: code,
+            payload: {
+              id: `APP-${code}`,
+              timestamp: now.toISOString(),
+              kategori: 'Pemasukan',
+              subKategori: 'Walk-in Booth',
+              itemDeskripsi: `${req.frameName} (${req.payment.baseCopies} lembar)`,
+              sessionCode: code,
+              jenisAcara: eventType,
+              qty: req.payment.baseCopies,
+              unitPrice: req.payment.unitPrice,
+              voucherCode: req.payment.voucherCode || '',
+              discount: req.payment.discountAmount,
+              paymentMethod:
+                req.payment.paidVia === 'voucher' &&
+                req.payment.baseFinalAmount === 0
+                  ? 'Voucher'
+                  : 'QRIS',
+              amount: req.payment.baseFinalAmount
+            }
+          })
+        }
+
+        if (req.payment.addOnCopies > 0 && req.payment.addOnAmount > 0) {
+          enqueueTransactionSync({
+            txId: `APP-${code}-ADDON`,
+            sessionId: code,
+            payload: {
+              id: `APP-${code}-ADDON`,
+              timestamp: now.toISOString(),
+              kategori: 'Pemasukan',
+              subKategori: 'Add-on',
+              itemDeskripsi: `Tambah Cetak (${req.payment.addOnCopies} lembar)`,
+              sessionCode: code,
+              jenisAcara: eventType,
+              qty: req.payment.addOnCopies,
+              unitPrice: req.payment.addOnUnitPrice,
+              voucherCode: '',
+              discount: 0,
+              paymentMethod: 'QRIS',
+              amount: req.payment.addOnAmount
+            }
+          })
+        }
+      }
 
       await appendPrintLog({
         id: createSessionId(),
@@ -590,7 +652,8 @@ export function registerIpcHandlers(
       {
         tray: settings.printerTray,
         quality: settings.printerQuality,
-        paperSize: settings.printerPaperSize
+        paperSize: settings.printerPaperSize,
+        calibration: settings.printerCalibration
       }
     )
     return adapter.testPrint()

@@ -16,6 +16,7 @@ import type {
   CompositeResult,
   FilterId,
   FrameTemplate,
+  ReviewAddOnInfo,
   SavedCapture,
   SlotEditConfig
 } from '../../../shared/types'
@@ -45,7 +46,8 @@ interface ReviewScreenProps {
     result: CompositeResult,
     filter: FilterId,
     slotEdits: SlotEditConfig[],
-    liveVideo?: { filePath: string; mediaUrl: string } | null
+    liveVideo?: { filePath: string; mediaUrl: string } | null,
+    addOn?: ReviewAddOnInfo | null
   ) => void
 }
 
@@ -234,6 +236,20 @@ export function ReviewScreen({
     setPrintModalOpen(true)
   }
 
+  const isSelfService =
+    settings.mode === 'self-service' ||
+    (typeof frame.price === 'number' && frame.price > 0)
+  const baseCopies = Math.max(1, baseCopiesRef.current)
+  const minAllowedCopies = isSelfService ? baseCopies : 1
+  const maxAddOn = Math.max(0, settings.maxAddOnCopies ?? 10)
+  const maxAllowedCopies = isSelfService
+    ? baseCopies + maxAddOn
+    : Math.max(1, settings.maxEventCopies ?? 4)
+  const extraCopiesCount = isSelfService
+    ? Math.max(0, pendingCopies - baseCopies)
+    : 0
+  const addOnAmount = extraCopiesCount * settings.extraCopyPrice
+
   async function handleConfirmFinalPrint() {
     if (finalizing) return
     setPrintModalOpen(false)
@@ -269,26 +285,24 @@ export function ReviewScreen({
           )
           .catch(() => null)
       ])
-      onConfirmPrint(fullResult, filter, slotEdits, savedLiveVideo)
+      onConfirmPrint(
+        fullResult,
+        filter,
+        slotEdits,
+        savedLiveVideo,
+        extraCopiesCount > 0 && addOnAmount > 0
+          ? {
+              extraCopiesCount,
+              extraCopyPrice: settings.extraCopyPrice,
+              addOnAmount
+            }
+          : null
+      )
     } catch (err) {
       setError(`Gagal memproses file cetak: ${(err as Error).message}`)
       setFinalizing(false)
     }
   }
-
-  const isSelfService =
-    settings.mode === 'self-service' ||
-    (typeof frame.price === 'number' && frame.price > 0)
-  const baseCopies = Math.max(1, baseCopiesRef.current)
-  const minAllowedCopies = isSelfService ? baseCopies : 1
-  const maxAddOn = Math.max(0, settings.maxAddOnCopies ?? 10)
-  const maxAllowedCopies = isSelfService
-    ? baseCopies + maxAddOn
-    : Math.max(1, settings.maxEventCopies ?? 4)
-  const extraCopiesCount = isSelfService
-    ? Math.max(0, pendingCopies - baseCopies)
-    : 0
-  const addOnAmount = extraCopiesCount * settings.extraCopyPrice
 
   return (
     <>
