@@ -20,7 +20,7 @@
 Alur kiosk lengkap hingga pengaturan operator (direkam menggunakan mode *Studio Demo* bawaan tanpa kamera fisik):
 
 <p align="center">
-  <img src="docs/demo-walkthrough.gif" alt="Snap With Friends Step-by-Step Demo Walkthrough" width="880" />
+  <img src="docs/demo-walkthrough-v1.1.5.gif" alt="Snap With Friends v1.1.5 Dark Mode Walkthrough" width="880" />
 </p>
 
 1. **Idle Screen** — Layar pembuka touch-first (mendukung background warna, gambar, maupun video loop MP4) dengan akses operator tersembunyi (ketuk logo 5×).
@@ -125,7 +125,7 @@ Alur kiosk lengkap hingga pengaturan operator (direkam menggunakan mode *Studio 
 
 ```text
 ├── cloud-gallery-worker/        # Alternatif backend Cloudflare Worker + R2
-├── docs/                        # Aset dokumentasi & walkthrough GIF (demo-walkthrough.gif)
+├── docs/                        # Aset dokumentasi & walkthrough GIF (demo-walkthrough-v1.1.5.gif)
 ├── resources/
 │   ├── brand/                   # Aset logo SWF (Light, Dark, & swf-icon.ico)
 │   ├── frames/                  # 4 template bawaan 300 DPI (overlay.png, preview.png, frame.json)
